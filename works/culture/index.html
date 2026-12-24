@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>雙槽培養｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：Gray-Scott 反應擴散的滿版培養膜，左槽的參數來自記憶體占用、右槽來自磁碟占用，兩槽共用同一張擴散格，在中線相遇處長出過渡紋。網頁版持續演化，另有白底電子紙靜態版。像 Karl Sims 的反應擴散、圖靈斑紋、珊瑚與指紋。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <canvas id="o"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 合成資料（取自 GPT repo fixture.json），不是即時資料 -->
+<script type="application/json" id="data">{"date":"2026-12-08","time":"02:44","pi":{"memory_pct":28,"disk_pct":12}}</script>
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const D = JSON.parse(document.getElementById('data').textContent);
+  // ?mem=&disk= 可換值測（0–100）
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const mem = clamp(+(Q.get('mem') ?? D.pi.memory_pct), 0, 100), disk = clamp(+(Q.get('disk') ?? D.pi.disk_pct), 0, 100);
+
+  // 0–100% 沿一條「一定有紋理」的 f/k 路徑走：用量低＝稀疏的點（培養皿還空），用量高＝密實的珊瑚（滿了）
+  // 孤點 → 分裂的點 → 點與短蟲 → 迷宮 → 珊瑚（避開整片死掉或填滿的區域）
+  const PATH = [[0.034, 0.0655], [0.0367, 0.0649], [0.037, 0.0625], [0.030, 0.057], [0.0545, 0.062]];
+  // 開根號：常見的低用量（10–40%）就落在點→迷宮之間，兩槽看得出差別
+  function fk(p) { const t = Math.sqrt(clamp(p / 100, 0, 1)) * (PATH.length - 1), i = Math.min(PATH.length - 2, Math.floor(t)), u = t - i;
+    return [PATH[i][0] + (PATH[i + 1][0] - PATH[i][0]) * u, PATH[i][1] + (PATH[i + 1][1] - PATH[i][1]) * u]; }
+  const A = fk(mem), B = fk(disk);
+
+  let seed = 20261208 + Math.round(mem * 7 + disk * 131);
+  const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+  const TOP = 62, FB = 90, S = 2;
+  const cv = document.getElementById('c'), ov = document.getElementById('o'), ctx = cv.getContext('2d'), octx = ov.getContext('2d');
+  let W, H, FH, GW, GH, u, v, u2, v2, F, K, NZ, img;
+
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    for (const c of [cv, ov]) { c.width = W; c.height = H; c.style.width = W + 'px'; c.style.height = H + 'px'; }
+    GW = Math.ceil(W / S) + 2; GH = Math.ceil(FH / S) + 2;
+    const n = GW * GH; u = new Float32Array(n).fill(1); v = new Float32Array(n); u2 = new Float32Array(n); v2 = new Float32Array(n);
+    F = new Float32Array(n); K = new Float32Array(n); NZ = new Float32Array(n);
+    // 低頻雜訊決定「哪裡長得起來」：雜訊低的地方給一組會讓紋理死掉的 f/k，留下大片空白，整體才有形狀
+    const L = 9, lat = []; for (let i = 0; i < (L + 1) * (L + 1); i++) lat.push(rnd());
+    const vn = (x, y) => { const X = x * (L - 1), Y = y * (L - 1), i = X | 0, j = Y | 0, a = X - i, b = Y - j, s = (t) => t * t * (3 - 2 * t);
+      const p = (ii, jj) => lat[jj * (L + 1) + ii]; return (p(i, j) * (1 - s(a)) + p(i + 1, j) * s(a)) * (1 - s(b)) + (p(i, j + 1) * (1 - s(a)) + p(i + 1, j + 1) * s(a)) * s(b); };
+    for (let x = 0; x < GW; x++) {
+      // 兩槽在中線 ±9% 寬平滑交接
+      const s = clamp((x / GW - 0.41) / 0.18, 0, 1), m = s * s * (3 - 2 * s);
+      const f = A[0] + (B[0] - A[0]) * m, k = A[1] + (B[1] - A[1]) * m;
+      // 用量越低，長得起來的地方越少（12% 的右槽要明顯比 28% 的左槽空）
+      const pu = mem + (disk - mem) * m, thr = 0.52 - 0.26 * clamp(pu / 60, 0, 1);
+      for (let y = 0; y < GH; y++) {
+        const nv = vn(x / GW, y / GH); NZ[y * GW + x] = nv;
+        let q = clamp((nv - thr) / 0.16, 0, 1); q = q * q * (3 - 2 * q);
+        F[y * GW + x] = 0.012 + (f - 0.012) * q; K[y * GW + x] = 0.066 + (k - 0.066) * q;
+      }
+    }
+    // 接種：全場撒上百個小菌落，紋理很快就鋪滿
+    const NS = Math.round(GW * GH / 260);
+    for (let s = 0; s < NS; s++) {
+      const cx = 2 + rnd() * (GW - 4), cy = 2 + rnd() * (GH - 4), r = 1.5 + rnd() * 2.5;
+      for (let y = Math.max(1, cy - r | 0); y < Math.min(GH - 1, cy + r + 1); y++) for (let x = Math.max(1, cx - r | 0); x < Math.min(GW - 1, cx + r + 1); x++)
+        if ((x - cx) ** 2 + (y - cy) ** 2 < r * r) { const k = y * GW + x; u[k] = 0.5; v[k] = 0.25 + rnd() * 0.05; }
+    }
+    img = ctx.createImageData(W, H);
+  }
+
+  let T = 0;
+  function step(n) {
+    for (let it = 0; it < n; it++) {
+      for (let y = 1; y < GH - 1; y++) {
+        const r = y * GW;
+        for (let x = 1; x < GW - 1; x++) {
+          const k = r + x, uu = u[k], vv = v[k];
+          const lu = 0.2 * (u[k - 1] + u[k + 1] + u[k - GW] + u[k + GW]) + 0.05 * (u[k - GW - 1] + u[k - GW + 1] + u[k + GW - 1] + u[k + GW + 1]) - uu;
+          const lv = 0.2 * (v[k - 1] + v[k + 1] + v[k - GW] + v[k + GW]) + 0.05 * (v[k - GW - 1] + v[k - GW + 1] + v[k + GW - 1] + v[k + GW + 1]) - vv;
+          const uvv = uu * vv * vv;
+          u2[k] = uu + (1.0 * lu - uvv + F[k] * (1 - uu));
+          v2[k] = vv + (0.5 * lv + uvv - (F[k] + K[k]) * vv);
+        }
+      }
+      // 邊界：反射
+      for (let x = 0; x < GW; x++) { u2[x] = u2[GW + x]; v2[x] = v2[GW + x]; u2[(GH - 1) * GW + x] = u2[(GH - 2) * GW + x]; v2[(GH - 1) * GW + x] = v2[(GH - 2) * GW + x]; }
+      for (let y = 0; y < GH; y++) { u2[y * GW] = u2[y * GW + 1]; v2[y * GW] = v2[y * GW + 1]; u2[y * GW + GW - 1] = u2[y * GW + GW - 2]; v2[y * GW + GW - 1] = v2[y * GW + GW - 2]; }
+      let t = u; u = u2; u2 = t; t = v; v = v2; v2 = t; T++;
+    }
+  }
+
+  // 畫：每個 CSS 像素對格點雙線性取樣，再用平滑門檻轉成墨色（邊緣是細的，不是方格）
+  function render() {
+    const d = img.data;
+    const bg = EINK ? 255 : 6;
+    for (let k = 0; k < W * H * 4; k += 4) { d[k] = bg; d[k + 1] = EINK ? 255 : 8; d[k + 2] = EINK ? 255 : 9; d[k + 3] = 255; }
+    // 多階等高細線：v 每 0.032 一條線，線寬用螢幕上的梯度換算成約 1px；裡面只留很淡的底色
+    // 3 階：0.13 是菌落外壁（粗），往內每 0.085 一條細線；空皿畫極淡的營養場等高線（低頻雜訊）
+    const NL = 1 / 0.085, OFF = 0.13 * NL, prev = new Float32Array(W), prevN = new Float32Array(W);
+    for (let py = 0; py < FH; py++) {
+      const gy = py / S + 0.5, y0 = gy | 0, fy = gy - y0, row = (py + TOP) * W;
+      let left = 0;
+      for (let px = 0; px < W; px++) {
+        const gx = px / S + 0.5, x0 = gx | 0, fx = gx - x0, k = y0 * GW + x0;
+        const a = v[k] + (v[k + 1] - v[k]) * fx, b = v[k + GW] + (v[k + GW + 1] - v[k + GW]) * fx, val = a + (b - a) * fy;
+        const q = val * NL - OFF, fr = Math.abs(q - Math.round(q)), lv = Math.round(q);
+        const gr = (px ? Math.abs(val - left) : 0) * NL + (py ? Math.abs(val - prev[px]) : 0) * NL + 1e-4;
+        // 坡太平的地方（色塊內部的高原）不畫線，否則格點內插會畫出雜紋；最外圈（lv 0）線寬加倍
+        let line = lv >= 0 && lv <= 2 && gr > 0.08 ? clamp(1 - fr / (gr * (lv === 0 ? 1.8 : 0.7)), 0, 1) * (lv === 0 ? 1 : 0.75) : 0;
+        left = val; prev[px] = val;
+        // 營養場：低頻雜訊的等高線，只在空皿（沒有菌落）處，很淡
+        const nk = y0 * GW + x0, na = NZ[nk] + (NZ[nk + 1] - NZ[nk]) * fx, nb = NZ[nk + GW] + (NZ[nk + GW + 1] - NZ[nk + GW]) * fx, nz = (na + (nb - na) * fy) / 0.035;
+        const ngr = (px ? Math.abs(nz - prevN[px - 1 >= 0 ? px : 0] ) : 0) + 1e-3; prevN[px] = nz;
+        const nline = val < 0.05 ? clamp(1 - Math.abs(nz - Math.round(nz)) / 0.06, 0, 1) * 0.22 : 0;
+        line = Math.max(line, nline);
+        let g = clamp((val - 0.1) / 0.25, 0, 1);
+        const o = (row + px) * 4;
+        if (EINK) { const c = 255 - 225 * line - 70 * g; d[o] = d[o + 1] = d[o + 2] = clamp(Math.round(c), 0, 255); }
+        else { const l = 8 + 210 * line + 46 * g; d[o] = clamp(l * 0.86, 0, 255); d[o + 1] = clamp(l, 0, 255); d[o + 2] = clamp(l * 0.94, 0, 255); }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  function overlay() {
+    octx.clearRect(0, 0, W, H);
+    const ink = EINK ? 'rgba(0,0,0,' : 'rgba(226,232,228,';
+    octx.fillStyle = ink + '0.5)';
+    octx.fillRect(0, TOP - 1, W, 1); octx.fillRect(0, H - FB, W, 1);
+    // 中線：兩槽交接處的刻度
+    const mx = Math.round(W * 0.5);
+    for (let y = TOP; y < H - FB; y += 6) octx.fillRect(mx, y, 1, 2);
+    octx.font = '10px Consolas, monospace'; octx.textBaseline = 'top';
+    octx.fillStyle = ink + '0.7)'; octx.fillText('A', 14, TOP + 8); octx.fillText('B', W - 22, TOP + 8);
+    // 底部尺
+    const ry = H - 14;
+    octx.fillStyle = ink + '0.6)'; octx.fillRect(24, ry, W - 48, 1);
+    for (let x = 0; x <= W - 48; x += 20) { const L = x % 100 === 0 ? 6 : 3; octx.fillRect(24 + x, ry - L, 1, L); if (x % 100 === 0) octx.fillText(String(x).padStart(4, '0'), 24 + x, ry - 18); }
+  }
+
+  const $ = (id) => document.getElementById(id);
+  function hud() {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">雙槽培養</span>\n<span class="dim">TWO-TANK CULTURE</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${mem}%</span>  記憶體 → 槽 A  <span class="dim">f ${A[0].toFixed(4)}  k ${A[1].toFixed(4)}</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `<span class="dim">f ${B[0].toFixed(4)}  k ${B[1].toFixed(4)}</span>  槽 B ← 磁碟  <span class="big">${disk}%</span>\n<span class="dim">模擬快照 ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+    readout();
+  }
+  function readout() {
+    $('tr').innerHTML = `<span class="dim">GRAY-SCOTT REACTION–DIFFUSION   Du 1.0  Dv 0.5\nu′ = ∇²u − uv² + f(1−u)   v′ = ½∇²v + uv² − (f+k)v\nGRID ${GW}×${GH}   STEP ${T}</span>`;
+  }
+
+  setup(); overlay(); hud();
+  if (EINK) {
+    if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200);
+    step(4200); render(); readout();
+  } else {
+    step(1600); render(); readout();
+    const loop = () => { step(6); render(); if (T % 60 < 6) readout(); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+    let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); overlay(); hud(); step(1600); render(); }, 200); });
+  }
+})();
+</script>
+</body>
+</html>

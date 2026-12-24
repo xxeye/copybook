@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>熱與電的訪跡｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：Clifford 奇異吸引子的停留密度，上千萬個訪點疊成絲狀的捲曲薄膜。樹莓派核心溫度決定參數 a、電壓決定參數 d。網頁版黑底、暖琥珀與冷青雙色、持續累積並緩慢漂移；電子紙版白底灰階、決定性。改作自 GPT 版第 13 輪《熱與電的訪跡》。">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body.eink { background: #fff; overflow: auto; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  canvas { position: absolute; inset: 0; display: block; }
+  a.mode { position: absolute; right: 24px; bottom: 14px; font: 11px Consolas, Menlo, monospace; letter-spacing: .06em;
+           color: #9aa4a8; text-decoration: none; border-bottom: 1px solid currentColor; }
+  body.eink a.mode { color: #222; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <canvas id="o"></canvas>
+  <a class="mode" id="mode" href="#eink">電子書版 ↗</a>
+</div>
+<!-- 合成資料（取自 GPT repo fixture.json），不是即時資料 -->
+<script type="application/json" id="data">{"date":"2026-12-08","time":"02:44","pi":{"temperature_c":53,"voltage":5.14}}</script>
+<!-- 改作自 GPT（xxeye/eink-data-art）rounds/13《熱與電的訪跡》：沿用題目、Clifford 吸引子與 a、d 的對應方式 -->
+<script id="core">
+// ---------- 純函式：不碰 DOM，可在 node 裡跑來驗算 ----------
+const TRACE = (() => {
+  // Clifford：x' = sin(a·y) + c·cos(a·x)，y' = sin(b·x) + d·cos(b·y)
+  // a 跟著核心溫度、d 跟著電壓（b、c 沿用 GPT 原作的 1.52、1.03）
+  function params(t, v) {
+    let a = -1.62 - (t - 47) * 0.011;
+    const d = Math.max(0.35, Math.min(1.0, 0.69 + (v - 5.14) * 1.4));
+    const b = 1.52, c = 1.03;
+    // 有些參數會塌成週期軌道（只剩幾個點或一圈點）；依序微調 a，直到軌道散開。決定性。
+    let tries = 0;
+    while (!chaotic(a, b, c, d) && tries < 40) { a += 0.013; tries++; }
+    return { a, b, c, d, nudged: tries };
+  }
+  function chaotic(a, b, c, d) {
+    let x = 0.1, y = 0.1; const seen = new Set();
+    // 週期軌道（含週期上萬步的長週期）踩過的格子數會停住；混沌軌道走越久踩到越多新格
+    let half = 0;
+    for (let i = 0; i < 60000; i++) {
+      const nx = Math.sin(a * y) + c * Math.cos(a * x), ny = Math.sin(b * x) + d * Math.cos(b * y);
+      x = nx; y = ny;
+      if (i > 1000) seen.add(((x * 300) | 0) * 8192 + ((y * 300) | 0));
+      if (i === 30000) half = seen.size;
+    }
+    return half > 12000 && seen.size > half * 1.35;
+  }
+  function bounds(p) {
+    let x = 0.1, y = 0.1, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (let i = 0; i < 300000; i++) {
+      const nx = Math.sin(p.a * y) + p.c * Math.cos(p.a * x), ny = Math.sin(p.b * x) + p.d * Math.cos(p.b * y);
+      x = nx; y = ny;
+      if (i > 100) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    return { x0, x1, y0, y1 };
+  }
+  // 吸引子座標 → 畫面：置中；橫向最多拉寬 1.4 倍，讓薄膜鋪開到寬幅畫面（映射本來就無固定比例）
+  function fit(bb, box) {
+    const sx0 = box.w / (bb.x1 - bb.x0), sy0 = box.h / (bb.y1 - bb.y0);
+    const sy = Math.min(sx0, sy0), sx = Math.min(sx0, sy * 1.4);
+    return { sx, sy, ox: box.x + box.w / 2 - (bb.x0 + bb.x1) / 2 * sx, oy: box.y + box.h / 2 - (bb.y0 + bb.y1) / 2 * sy };
+  }
+  // 疊 n 個訪點：dens 記停留次數，heat 記每一步跨了多遠（步長大＝「熱」）
+  function accumulate(st, n, p, f, W, H) {
+    let { x, y } = st; const dens = st.dens, heat = st.heat;
+    const a = p.a, b = p.b, c = p.c, d = p.d, sx = f.sx, sy = f.sy, ox = f.ox, oy = f.oy;
+    for (let i = 0; i < n; i++) {
+      const nx = Math.sin(a * y) + c * Math.cos(a * x), ny = Math.sin(b * x) + d * Math.cos(b * y);
+      const dx = nx - x, dy = ny - y; x = nx; y = ny;
+      const px = (ox + x * sx) | 0, py = (oy + y * sy) | 0;
+      if (px >= 0 && px < W && py >= 0 && py < H) { const k = py * W + px; dens[k] += 1; heat[k] += Math.sqrt(dx * dx + dy * dy); }
+    }
+    st.x = x; st.y = y;
+  }
+  // 參考亮度：取有墨格子的第 99.5 百分位（不用最大值，免得一個熱點把全圖壓暗）
+  function refLevel(dens) {
+    const sample = []; const step = Math.max(1, (dens.length / 12000) | 0);
+    for (let i = 0; i < dens.length; i += step) if (dens[i] > 0) sample.push(dens[i]);
+    if (!sample.length) return 1;
+    sample.sort((p, q) => p - q);
+    return Math.max(1, sample[Math.min(sample.length - 1, (sample.length * 0.995) | 0)]);
+  }
+  // 電子紙：白底灰階，log 密度 → 墨量
+  function toneInk(dens, out, ref) {
+    const L = Math.log1p(ref);
+    for (let i = 0, j = 0; i < dens.length; i++, j += 4) {
+      const v = dens[i] ? Math.min(1, Math.pow(Math.log1p(dens[i]) / L, 0.78)) : 0;
+      const g = 255 - Math.round(v * 245);
+      out[j] = out[j + 1] = out[j + 2] = g; out[j + 3] = 255;
+    }
+  }
+  // 網頁：黑底，亮度＝log 密度；色＝平均步長（短步冷青、長步暖琥珀）
+  const COOL = [110, 205, 255], WARM = [255, 168, 84], CORE = [236, 244, 248];
+  const LUT = new Float32Array(1281);                       // pow(x, 0.8)，x 取 0–1.25
+  for (let i = 0; i <= 1280; i++) LUT[i] = Math.pow(i / 1024, 0.8);
+  // 順便做衰減（decay）：讀完這一格就乘上去，下一幀再疊新點，省一次全圖迴圈
+  function toneGlow(dens, heat, out, ref, decay = 1) {
+    const L = 1024 / Math.log1p(ref);
+    for (let i = 0, j = 0; i < dens.length; i++, j += 4) {
+      const n = dens[i];
+      if (n < 0.02) { if (out[j] | out[j + 1] | out[j + 2]) out[j] = out[j + 1] = out[j + 2] = 0; out[j + 3] = 255; dens[i] = 0; heat[i] = 0; continue; }
+      const v = LUT[Math.min(1280, (Math.log1p(n) * L) | 0)];
+      const h = Math.min(1, Math.max(0, (heat[i] / n - 0.9) / 2.0));   // 平均步長 0.9–2.9 → 0–1
+      const w = Math.min(1, Math.max(0, v - 0.85) * 2.2);              // 最密處往白收
+      const r = COOL[0] + (WARM[0] - COOL[0]) * h, g = COOL[1] + (WARM[1] - COOL[1]) * h, b = COOL[2] + (WARM[2] - COOL[2]) * h;
+      out[j] = v * (r + (CORE[0] - r) * w); out[j + 1] = v * (g + (CORE[1] - g) * w); out[j + 2] = v * (b + (CORE[2] - b) * w);
+      out[j + 3] = 255;
+      dens[i] = n * decay; heat[i] *= decay;
+    }
+  }
+  return { params, bounds, fit, accumulate, refLevel, toneInk, toneGlow };
+})();
+if (typeof module !== 'undefined') module.exports = TRACE;
+</script>
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  // 模式用 #eink 切換（Artifact 不傳查詢字串）；?mode=eink 給本機預覽用
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const D = JSON.parse(document.getElementById('data').textContent);
+  // ?temp=70&volt=4.95 可換值測
+  if (Q.has('temp')) D.pi.temperature_c = +Q.get('temp');
+  if (Q.has('volt')) D.pi.voltage = +Q.get('volt');
+  const T = D.pi.temperature_c, V = D.pi.voltage;
+  const P0 = TRACE.params(T, V);
+  const BB = TRACE.bounds(P0);
+
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  const ov = document.getElementById('o'), oc = ov.getContext('2d');
+  const modeLink = document.getElementById('mode');
+  modeLink.href = EINK ? '#web' : '#eink'; modeLink.textContent = EINK ? '網頁版 ↗' : '電子書版 ↗';
+
+  const MONO = 'Consolas, "SF Mono", Menlo, monospace';
+  const COND = '"Bahnschrift SemiCondensed", "Bahnschrift", "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif';
+  const SERIF = '"Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif';
+  const fmt = (x, n = 3) => (x < 0 ? '−' : ' ') + Math.abs(x).toFixed(n);
+
+  let W, H, S, BW, BH, box, F, st, ink, total = 0;
+
+  function setup() {
+    // 網頁版大視窗時密度緩衝降到寬 1440 左右（每幀全圖上色太貴），由瀏覽器放大
+    if (EINK) { W = 1200; H = 760; S = 2; } else { W = innerWidth; H = innerHeight; S = Math.min(1, 1440 / W); }
+    // 密度緩衝用 S 倍解析度（電子紙 2 倍，邊緣才細）
+    BW = Math.round(W * S); BH = Math.round(H * S); S = BW / W;
+    cv.width = BW; cv.height = BH; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    const DPR = EINK ? 2 : Math.min(devicePixelRatio || 1, 2);
+    ov.width = W * DPR; ov.height = H * DPR; ov.style.width = W + 'px'; ov.style.height = H + 'px';
+    oc.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const padX = Math.max(40, W * 0.06), top = Math.max(70, H * 0.1), bot = Math.max(110, H * 0.16);
+    box = { x: padX, y: top, w: W - 2 * padX, h: H - top - bot };
+    F = TRACE.fit(BB, { x: box.x * S, y: box.y * S, w: box.w * S, h: box.h * S });
+    st = { x: 0.1, y: 0.1, dens: new Float32Array(BW * BH), heat: new Float32Array(BW * BH) };
+    ink = ctx.createImageData(BW, BH);
+    total = 0;
+  }
+
+  // ---------- 疊字：刻度框、參數讀數、兩個主數字 ----------
+  function hud(p, live) {
+    const fg = EINK ? 'rgba(0,0,0,' : 'rgba(225,235,240,';
+    const c = (a) => fg + a + ')';
+    oc.clearRect(0, 0, W, H);
+    // 吸引子實際範圍的細框與座標刻度（吸引子座標，非裝飾）
+    const X = (x) => (F.ox + x * F.sx) / S, Y = (y) => (F.oy + y * F.sy) / S;
+    const L = X(BB.x0) - 10, R = X(BB.x1) + 10, Tp = Y(BB.y0) - 10, Bm = Y(BB.y1) + 10;
+    oc.strokeStyle = c(EINK ? 0.75 : 0.35); oc.lineWidth = 0.6; oc.beginPath();
+    const corner = 14;
+    for (const [x, y, sx, sy] of [[L, Tp, 1, 1], [R, Tp, -1, 1], [L, Bm, 1, -1], [R, Bm, -1, -1]]) {
+      oc.moveTo(x + sx * corner, y); oc.lineTo(x, y); oc.lineTo(x, y + sy * corner);
+    }
+    oc.stroke();
+    oc.font = `9px ${MONO}`; oc.fillStyle = c(EINK ? 0.85 : 0.5); oc.lineWidth = 0.5; oc.beginPath();
+    for (let v = Math.ceil(BB.x0 * 4) / 4; v <= BB.x1; v += 0.25) {
+      const x = X(v), major = Math.abs(v - Math.round(v)) < 1e-6;
+      oc.moveTo(x, Bm); oc.lineTo(x, Bm + (major ? 7 : 3));
+      if (major) { oc.textAlign = 'center'; oc.fillText(v.toFixed(1), x, Bm + 17); }
+    }
+    for (let v = Math.ceil(BB.y0 * 4) / 4; v <= BB.y1; v += 0.25) {
+      const y = Y(v), major = Math.abs(v - Math.round(v)) < 1e-6;
+      oc.moveTo(R, y); oc.lineTo(R + (major ? 7 : 3), y);
+      if (major) { oc.textAlign = 'left'; oc.fillText(v.toFixed(1), R + 10, y + 3); }
+    }
+    oc.stroke();
+
+    // 標題與方程
+    oc.textAlign = 'left'; oc.fillStyle = c(EINK ? 1 : 0.92);
+    oc.font = `600 17px ${SERIF}`; oc.fillText('熱與電的訪跡', 24, 36);
+    oc.font = `10px ${MONO}`; oc.fillStyle = c(EINK ? 0.85 : 0.5);
+    oc.fillText('CLIFFORD ATTRACTOR · VISIT DENSITY', 24, 53);
+    oc.textAlign = 'right';
+    const lines = [
+      "x' = sin(a·y) + c·cos(a·x)",
+      "y' = sin(b·x) + d·cos(b·y)",
+      `a${fmt(p.a)}  b${fmt(p.b)}  c${fmt(p.c)}  d${fmt(p.d)}`,
+      `N = ${total.toLocaleString('en-US')}${live ? '  (decay 0.985/frame)' : ''}`,
+    ];
+    lines.forEach((s, i) => oc.fillText(s, W - 24, 22 + i * 12));
+
+    // 兩個主數字：溫度在左下、電壓在右下，數字推的參數寫在旁邊
+    const big = Math.round(Math.max(54, Math.min(96, H * 0.11)));
+    const base = H - 30;
+    const halo = (txt, x, y) => {
+      if (EINK) { oc.lineJoin = 'round'; oc.strokeStyle = '#fff'; oc.lineWidth = 10; oc.strokeText(txt, x, y); }
+      oc.fillText(txt, x, y);
+    };
+    oc.fillStyle = EINK ? '#000' : 'rgba(255,190,120,0.96)';
+    oc.font = `300 ${big}px ${COND}`; oc.textAlign = 'left';
+    halo(`${T}°`, 22, base);
+    const tw = oc.measureText(`${T}°`).width;
+    oc.font = `11px ${MONO}`; oc.fillStyle = c(EINK ? 0.9 : 0.6);
+    halo('PI CORE °C', 30 + tw, base - big * 0.52);
+    halo(`→ a${fmt(P0.a)}`, 30 + tw, base - big * 0.52 + 14);
+
+    oc.fillStyle = EINK ? '#000' : 'rgba(140,215,255,0.96)';
+    oc.font = `300 ${big}px ${COND}`; oc.textAlign = 'right';
+    const vs = V.toFixed(2);
+    halo(vs, W - 64, base);
+    oc.font = `300 ${Math.round(big * 0.42)}px ${COND}`; oc.textAlign = 'left'; halo('V', W - 58, base);
+    const vw = (oc.font = `300 ${big}px ${COND}`, oc.measureText(vs).width);
+    oc.font = `11px ${MONO}`; oc.fillStyle = c(EINK ? 0.9 : 0.6); oc.textAlign = 'right';
+    halo('PI SUPPLY V', W - 72 - vw, base - big * 0.52);
+    halo(`→ d${fmt(P0.d)}`, W - 72 - vw, base - big * 0.52 + 14);
+
+    // 模擬標示（資料不是即時的）
+    oc.textAlign = 'left'; oc.font = `10px ${MONO}`; oc.fillStyle = c(EINK ? 0.85 : 0.45);
+    oc.fillText(`模擬快照 ${D.date} ${D.time}   改作自 GPT 13《熱與電的訪跡》`, 24, 66);
+  }
+
+  function drawEink() {
+    // 決定性：固定起點、固定步數 → 同資料同圖
+    const N = 24000000, CH = 2000000;
+    for (let done = 0; done < N; done += CH) TRACE.accumulate(st, CH, P0, F, BW, BH);
+    total = N;
+    TRACE.toneInk(st.dens, ink.data, TRACE.refLevel(st.dens));
+    ctx.putImageData(ink, 0, 0);
+    hud(P0, false);
+  }
+
+  // 網頁版：每幀疊新訪點、舊的衰減；a、d 以溫度／電壓為中心極慢地呼吸
+  let probe = 0, lastProbe = { x: 0, y: 0 }, ref = 1, fno = 0;
+  function frame(t) {
+    const p = { ...P0, a: P0.a + 0.007 * Math.sin(t * 2 * Math.PI / 29), d: P0.d + 0.011 * Math.sin(t * 2 * Math.PI / 41 + 1.3) };
+    TRACE.accumulate(st, 260000, p, F, BW, BH);
+    total += 260000;
+    if (fno++ % 15 === 0) ref = TRACE.refLevel(st.dens);
+    TRACE.toneGlow(st.dens, st.heat, ink.data, ref, 0.985);   // 畫完順便衰減
+    ctx.putImageData(ink, 0, 0);
+    hud(p, true);
+    // 探針：每 0.4 秒取軌道當下一點，畫細十字和座標
+    if (t - probe > 0.4) { probe = t; lastProbe = { x: st.x, y: st.y }; }
+    const px = (F.ox + lastProbe.x * F.sx) / S, py = (F.oy + lastProbe.y * F.sy) / S;
+    oc.strokeStyle = 'rgba(235,245,250,0.55)'; oc.lineWidth = 0.6; oc.beginPath();
+    oc.moveTo(px - 9, py); oc.lineTo(px - 3, py); oc.moveTo(px + 3, py); oc.lineTo(px + 9, py);
+    oc.moveTo(px, py - 9); oc.lineTo(px, py - 3); oc.moveTo(px, py + 3); oc.lineTo(px, py + 9); oc.stroke();
+    oc.font = `9px ${MONO}`; oc.fillStyle = 'rgba(235,245,250,0.6)'; oc.textAlign = 'left';
+    oc.fillText(`x${fmt(lastProbe.x)} y${fmt(lastProbe.y)}`, px + 12, py - 6);
+  }
+
+  setup();
+  if (EINK) {
+    // 電子書版固定 1200×760；視窗較小（預覽）時整張縮放
+    if (innerWidth < 1200) document.getElementById('stage').style.zoom = String(innerWidth / 1200);
+    drawEink();
+  } else {
+    // 開頁先預熱 3 百萬點，第一幀就滿畫面
+    TRACE.accumulate(st, 3000000, P0, F, BW, BH); total = 3000000;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const t0 = performance.now();
+    const loop = (now) => { frame((now - t0) / 1000); if (!reduce) requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+    let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); TRACE.accumulate(st, 3000000, P0, F, BW, BH); total = 3000000; }, 150); });
+  }
+})();
+</script>
+</body>
+</html>

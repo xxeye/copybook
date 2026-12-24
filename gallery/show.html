@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>展演｜墨場・重做</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #dee9e6; font-family: system-ui, sans-serif; overflow: hidden; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; transition: opacity 1.2s; }
+  iframe.on { opacity: 1; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 14px; align-items: center; justify-content: center; padding: 12px; background: linear-gradient(transparent, rgba(0,0,0,.7)); font-size: 13px; transition: opacity .6s; }
+  #bar.hide { opacity: 0; }
+  button, select { background: rgba(255,255,255,.08); color: inherit; border: 1px solid rgba(255,255,255,.25); border-radius: 4px; padding: 5px 10px; font: inherit; cursor: pointer; }
+  #name { min-width: 8em; text-align: center; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <a href="index.html">回展廳</a>
+  <button id="prev" aria-label="上一件">←</button>
+  <span id="name"></span>
+  <button id="next" aria-label="下一件">→</button>
+  <button id="play">暫停</button>
+  <select id="mode" aria-label="版本"><option value="">網頁版</option><option value="eink">電子書版</option></select>
+  <button id="fs">全螢幕</button>
+</div>
+<script src="works.js"></script>
+<script>
+{
+  // 展演：一次只開一件作品，每 30 秒換下一件；切換時淡入淡出
+  const STAY = 30000;
+  let i = Math.max(0, WORKS.findIndex((w) => w.id === location.hash.slice(1))), playing = true, timer, cur = null;
+  const $ = (id) => document.getElementById(id);
+  const show = () => {
+    const w = WORKS[i], f = document.createElement('iframe');
+    f.src = `../works/${w.id}/index.html${$('mode').value ? '?mode=eink' : ''}`; f.title = w.title; f.tabIndex = -1;
+    f.addEventListener('load', () => {
+      f.classList.add('on');
+      const old = cur; cur = f;
+      if (old) setTimeout(() => old.remove(), 1300);
+    });
+    document.body.insertBefore(f, $('bar'));
+    $('name').textContent = `${w.title}　${i + 1}／${WORKS.length}`;
+    history.replaceState(null, '', '#' + w.id);
+    clearTimeout(timer); if (playing) timer = setTimeout(() => go(1), STAY);
+  };
+  const go = (d) => { i = (i + d + WORKS.length) % WORKS.length; show(); };
+  $('prev').onclick = () => go(-1); $('next').onclick = () => go(1);
+  $('play').onclick = () => { playing = !playing; $('play').textContent = playing ? '暫停' : '播放'; clearTimeout(timer); if (playing) timer = setTimeout(() => go(1), STAY); };
+  $('mode').onchange = show;
+  $('fs').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+  addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowLeft') go(-1); if (e.key === ' ') $('play').click(); if (e.key === 'f') $('fs').click(); });
+  // 滑鼠不動 3 秒就把控制列藏起來
+  let hideT; const wake = () => { $('bar').classList.remove('hide'); clearTimeout(hideT); hideT = setTimeout(() => $('bar').classList.add('hide'), 3000); };
+  addEventListener('mousemove', wake); wake();
+  show();
+}
+</script>
+</body>
+</html>

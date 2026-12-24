@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生長環｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：差分生長的閉合曲線，一圈線在有限空間裡越長越擠，摺成珊瑚、腦紋般的形狀，每一代輪廓留下極細的年輪。睡眠時數決定長幾代，步數決定分裂距離。網頁版看它生長，另有白底電子紙靜態版。像 inconvergent 的 differential growth、珊瑚、年輪。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 合成資料（取自 GPT repo fixture.json），不是即時資料 -->
+<script type="application/json" id="data">{"date":"2026-12-08","time":"02:44","simulated_daily":{"sleep_hours":7.2,"steps":3840}}</script>
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const D = JSON.parse(document.getElementById('data').textContent);
+  // ?sleep=&steps= 可換值測
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const sleep = clamp(+(Q.get('sleep') ?? D.simulated_daily.sleep_hours), 2, 12), steps = clamp(+(Q.get('steps') ?? D.simulated_daily.steps), 0, 20000);
+  const GENS = Math.round(sleep * 260);                         // 睡越久，長越多代
+  const SPLIT = 7.2 - 3.2 * clamp(steps / 10000, 0, 1);          // 走越多，邊越短就分裂 → 摺得越細
+  const R = SPLIT * 2.4, CAP = EINK ? 9000 : 5000, RINGS = 10;
+
+  let seed = 20261208 + Math.round(sleep * 100 + steps);
+  const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+  const TOP = 62, FB = 90;
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  let W, H, X, Y, gen, rings, x0, x1, y0, y1, CX, CY;
+
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight;
+    const dpr = EINK ? 2 : (devicePixelRatio || 1);
+    cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px'; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x0 = 30; x1 = W - 30; y0 = TOP + 24; y1 = H - FB - 24;
+    // 起點：偏左下的一個小圈，邊緣帶一點不規則
+    const cx = W * 0.44, cy = (y0 + y1) / 2 + 10, n = 48; X = []; Y = []; CX = cx; CY = cy;
+    for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, r = 26 * (1 + 0.08 * Math.sin(a * 3) + 0.05 * (rnd() - 0.5)); X.push(cx + Math.cos(a) * r); Y.push(cy + Math.sin(a) * r); }
+    gen = 0; rings = [];
+  }
+
+  function grow() {
+    const n = X.length, cs = R, gw = Math.ceil(W / cs) + 1, grid = new Map();
+    for (let i = 0; i < n; i++) { const k = ((Y[i] / cs) | 0) * gw + ((X[i] / cs) | 0); let b = grid.get(k); if (!b) grid.set(k, b = []); b.push(i); }
+    const NX = new Float32Array(n), NY = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = X[i], y = Y[i], p = (i - 1 + n) % n, q = (i + 1) % n;
+      // 跟鄰點拉齊（平滑）
+      let dx = ((X[p] + X[q]) / 2 - x) * 0.17, dy = ((Y[p] + Y[q]) / 2 - y) * 0.17;
+      // 跟鄰點的彈簧：比靜止長度短就推開（這讓曲線變長、一直分裂）
+      for (const o of [p, q]) { const ex = X[o] - x, ey = Y[o] - y, d = Math.hypot(ex, ey) || 1e-3, f = (d - SPLIT * 0.95) / d * 0.25; dx += ex * f; dy += ey * f; }
+      // 跟附近非鄰點互斥（這是摺皺的來源）
+      const gx = (x / cs) | 0, gy = (y / cs) | 0;
+      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+        const b = grid.get((gy + oy) * gw + gx + ox); if (!b) continue;
+        for (const j of b) { const di = Math.abs(j - i); if (di < 4 || di > n - 4) continue; /* 沿線很近的點不互斥 */ const ex = x - X[j], ey = y - Y[j], d = Math.hypot(ex, ey); if (d > 0 && d < R) { const f = (R - d) / R * 0.55; dx += ex / d * f; dy += ey / d * f; } }
+      }
+      // 邊界：軟牆
+      // 橢圓軟邊界（橫向 1.6:1），只在模擬座標裡；畫時再縮放置中，所以不會撞出直邊
+      const ex0 = (x - CX) / 560, ey0 = (y - CY) / 350, e = ex0 * ex0 + ey0 * ey0;
+      if (e > 1) { const k = (Math.sqrt(e) - 1) * 6; dx -= ex0 * k; dy -= ey0 * k * 1.6; }
+      NX[i] = x + dx; NY[i] = y + dy;
+    }
+    // 太長的邊就在中點分裂
+    const OX = [], OY = [];
+    for (let i = 0; i < n; i++) {
+      const q = (i + 1) % n; OX.push(NX[i]); OY.push(NY[i]);
+      if (n + OX.length - i < CAP && (Math.hypot(NX[q] - NX[i], NY[q] - NY[i]) > SPLIT || rnd() < 0.014 * Math.max(0, Math.cos(3 * Math.atan2(NY[i] - CY, NX[i] - CX) + 0.7)) ** 2)) { /* 三個方向長得快：外形成瓣 */ OX.push((NX[i] + NX[q]) / 2 + (rnd() - 0.5) * 0.3); OY.push((NY[i] + NY[q]) / 2 + (rnd() - 0.5) * 0.3); }
+    }
+    X = OX; Y = OY; gen++;
+    if (gen % Math.max(1, Math.round(GENS / RINGS)) === 0) rings.push([Float32Array.from(X), Float32Array.from(Y)]);
+  }
+
+  // 用中點二次曲線畫，消掉節點間的鋸齒
+  function path(xs, ys) {
+    const n = xs.length, m = (i) => [(xs[i % n] + xs[(i + 1) % n]) / 2, (ys[i % n] + ys[(i + 1) % n]) / 2];
+    ctx.beginPath(); let p = m(0); ctx.moveTo(p[0], p[1]);
+    for (let i = 1; i <= n; i++) { p = m(i); ctx.quadraticCurveTo(xs[i % n], ys[i % n], p[0], p[1]); }
+    ctx.closePath();
+  }
+  function draw() {
+    ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fillRect(0, 0, W, H);
+    const ink = EINK ? '0,0,0' : '214,228,220';
+    // 年輪：越早越淡越細
+    // 依目前輪廓的外框置中放大（佔可用區約 86%）
+    let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9;
+    for (let i = 0; i < X.length; i++) { bx0 = Math.min(bx0, X[i]); bx1 = Math.max(bx1, X[i]); by0 = Math.min(by0, Y[i]); by1 = Math.max(by1, Y[i]); }
+    const sc = Math.min(3, 0.86 * (x1 - x0) / (bx1 - bx0 + 1), 0.86 * (y1 - y0) / (by1 - by0 + 1));
+    ctx.save(); ctx.translate((x0 + x1) / 2, (y0 + y1) / 2); ctx.scale(sc, sc); ctx.translate(-(bx0 + bx1) / 2, -(by0 + by1) / 2);
+    rings.forEach((r, i) => { const t = (i + 1) / (rings.length + 1); ctx.lineWidth = (0.25 + 0.3 * t) / sc; ctx.strokeStyle = `rgba(${ink},${0.05 + 0.25 * t})`; path(r[0], r[1]); ctx.stroke(); });
+    // 現在的輪廓：內部極淡填色＋粗線
+    // 先做一次鄰點平均去毛碎，再依離中心遠近分 4 層：外層粗而深、內層細而淡
+    const n = X.length, SX = new Float32Array(n), SY = new Float32Array(n);
+    let mx = 0, my = 0;
+    for (let i = 0; i < n; i++) { const p = (i - 1 + n) % n, q = (i + 1) % n; SX[i] = (X[p] + 2 * X[i] + X[q]) / 4; SY[i] = (Y[p] + 2 * Y[i] + Y[q]) / 4; mx += SX[i]; my += SY[i]; }
+    mx /= n; my /= n;
+    path(SX, SY); ctx.fillStyle = `rgba(${ink},${EINK ? 0.04 : 0.05})`; ctx.fill('evenodd');
+    const hw = (bx1 - bx0) / 2, hh = (by1 - by0) / 2;
+    const band = (i) => Math.min(3, Math.floor(Math.hypot((SX[i] - mx) / hw, (SY[i] - my) / hh) * 3.4));
+    for (let b = 0; b < 4; b++) {
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        if (band(i) !== b) continue;
+        const p = (i - 1 + n) % n, q = (i + 1) % n;
+        ctx.moveTo((SX[p] + SX[i]) / 2, (SY[p] + SY[i]) / 2); ctx.quadraticCurveTo(SX[i], SY[i], (SX[i] + SX[q]) / 2, (SY[i] + SY[q]) / 2);
+      }
+      ctx.lineWidth = (0.55 + 0.5 * b) / sc; ctx.strokeStyle = `rgba(${ink},${0.42 + 0.17 * b})`; ctx.lineCap = 'round'; ctx.stroke();
+    }
+    ctx.restore();
+    // 框線與尺
+    ctx.fillStyle = `rgba(${ink},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    ctx.font = '10px Consolas, monospace'; ctx.textBaseline = 'top'; const ry = H - 14;
+    ctx.fillStyle = `rgba(${ink},0.6)`; ctx.fillRect(24, ry, W - 48, 1);
+    for (let x = 0; x <= W - 48; x += 20) { const L = x % 100 === 0 ? 6 : 3; ctx.fillRect(24 + x, ry - L, 1, L); if (x % 100 === 0) ctx.fillText(String(x).padStart(4, '0'), 24 + x, ry - 18); }
+    readout();
+  }
+
+  const $ = (id) => document.getElementById(id);
+  function hud() {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">生長環</span>\n<span class="dim">DIFFERENTIAL GROWTH</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${sleep}</span> h 睡眠 → 代數 <span class="dim">${GENS}</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `分裂距離 <span class="dim">${SPLIT.toFixed(2)} px</span> ← 步數 <span class="big">${steps}</span>\n<span class="dim">模擬快照 ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+  function readout() { $('tr').innerHTML = `<span class="dim">CLOSED CURVE · REPEL r ${R.toFixed(1)} · SPLIT > ${SPLIT.toFixed(2)}\nGEN ${gen} / ${GENS}   NODES ${X.length}   RINGS ${rings.length}</span>`; }
+
+  setup(); hud();
+  if (EINK) {
+    if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200);
+    while (gen < GENS) grow(); draw();
+  } else {
+    let hold = 0;
+    const loop = () => {
+      if (gen < GENS) { for (let k = 0; k < 3 && gen < GENS; k++) grow(); draw(); }
+      else if (++hold > 480) { hold = 0; setup(); }   // 長完停 8 秒，重新開始
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+    let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); hud(); }, 200); });
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>編碼織布｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：黑底上十九條條碼織帶，每條把一筆資料（風扇轉速、溫度、額度、待辦數…）用 ASCII 編成條碼，條碼的亮段長度就是數值，縱向經線依小時穿過，讀取頭來回掃描。另有白底電子紙靜態版。像池田亮司的資料美學、精密讀數、科幻儀表。">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #e6ece8; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 合成資料（取自 GPT repo fixture.json），不是即時資料 -->
+<script type="application/json" id="data">{"date":"2026-12-08","time":"02:44","weather":{"location":"板橋","temperature_c":22},"claude":{"weekly_remaining_pct":6,"five_hour_remaining_pct":36},"gpt":{"weekly_remaining_pct":39,"five_hour_remaining_pct":91},"pi":{"temperature_c":53,"voltage":5.14,"fan_rpm":2800,"memory_pct":28,"disk_pct":12,"error_log":10,"updates":10},"tasks":{"todo":28,"review":1,"reminders":2},"simulated_daily":{"sleep_hours":7.2,"calendar_hours":6.5,"steps":3840,"mail_total":42,"mail_unread":17}}</script>
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  // 模式用 #eink 切換（Artifact 不傳查詢字串）；?mode=eink 給本機預覽用
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const D = JSON.parse(document.getElementById('data').textContent);
+  // ?set=pi.fan_rpm:4200,tasks.todo:3 可換值測
+  for (const kv of (Q.get('set') || '').split(',').filter(Boolean)) {
+    const [k, v] = kv.split(':'); const p = k.split('.'); let o = D;
+    for (let i = 0; i < p.length - 1; i++) o = o[p[i]] ??= {};
+    o[p[p.length - 1]] = +v;
+  }
+
+  // ---------- 通道：每筆資料一條織帶 [代號, 路徑, 最小, 最大, 單位] ----------
+  const CH = [
+    ['WX.TEMP', 'weather.temperature_c', 0, 40, '°C'],
+    ['PI.TEMP', 'pi.temperature_c', 30, 85, '°C'],
+    ['PI.VOLT', 'pi.voltage', 4.6, 5.4, 'V'],
+    ['PI.FAN', 'pi.fan_rpm', 0, 5000, 'RPM'],
+    ['PI.MEM', 'pi.memory_pct', 0, 100, '%'],
+    ['PI.DISK', 'pi.disk_pct', 0, 100, '%'],
+    ['PI.ERRLOG', 'pi.error_log', 0, 50, ''],
+    ['PI.UPDATES', 'pi.updates', 0, 50, ''],
+    ['CLAUDE.5H', 'claude.five_hour_remaining_pct', 0, 100, '%'],
+    ['CLAUDE.WK', 'claude.weekly_remaining_pct', 0, 100, '%'],
+    ['GPT.5H', 'gpt.five_hour_remaining_pct', 0, 100, '%'],
+    ['GPT.WK', 'gpt.weekly_remaining_pct', 0, 100, '%'],
+    ['TASK.TODO', 'tasks.todo', 0, 50, ''],
+    ['TASK.REVIEW', 'tasks.review', 0, 10, ''],
+    ['TASK.REMIND', 'tasks.reminders', 0, 10, ''],
+    ['DAY.SLEEP', 'simulated_daily.sleep_hours', 0, 10, 'h'],
+    ['DAY.CAL', 'simulated_daily.calendar_hours', 0, 10, 'h'],
+    ['DAY.STEPS', 'simulated_daily.steps', 0, 10000, ''],
+    ['MAIL.UNREAD', 'simulated_daily.mail_unread', 0, 50, ''],
+  ].map(([id, path, lo, hi, unit], i) => {
+    const v = path.split('.').reduce((o, k) => o?.[k], D) ?? 0;
+    const n = Math.max(0, Math.min(1, (v - lo) / (hi - lo)));
+    // 真的編碼：「代號=數值」逐字 ASCII 8 位，前後加 101 守衛（像條碼的起訖符）
+    const msg = `${id}=${v}`;
+    let bits = '101';
+    for (const ch of msg) bits += ch.charCodeAt(0).toString(2).padStart(8, '0') + '0';
+    bits += '101';
+    // 相位：亮段不從左緣起，而從訊息雜湊決定的位置起、繞回（打破長條圖的對齊）
+    let hsh = 2166136261; for (const ch of msg) hsh = Math.imul(hsh ^ ch.charCodeAt(0), 16777619);
+    const phase = ((hsh >>> 0) % 1000) / 1000;
+    return { id, v, n, unit, msg, bits, i, phase };
+  });
+  // 帶寬依數值：大的粗、小的細（0.35–1.65 倍），不再等高
+  const WSUM = CH.reduce((s, c) => s + 0.35 + 1.3 * c.n, 0);
+
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  let W, H, DPR, X0, X1, Y0, Y1, slot, rows = [];
+  const TOP = 62, FB = 90;
+  const INK = EINK ? [0, 0, 0] : [236, 242, 238], BG = EINK ? '#fff' : '#000';
+  const rgba = (a) => `rgba(${INK[0]},${INK[1]},${INK[2]},${a})`;
+  const [hh, mm] = D.time.split(':').map(Number), HOUR = hh + mm / 60;
+
+  // 每條織帶先畫成一張長條圖磚（裝置像素），之後只做位移貼圖
+  function buildStrip(c) {
+    const m = 1 + Math.round((1 - c.n) * 2);           // 模組寬 1–3px：數值越大越細密
+    const P = c.bits.length * m;                        // 一個完整訊息的長度
+    const bh = Math.max(2, Math.round(c.sh * 0.7));
+    const w = Math.ceil(X1 - X0 + P + 2);
+    const tile = document.createElement('canvas');
+    const th = bh + 3;                                  // 下方多 1px 原始位元流當微紋理
+    tile.width = w * DPR; tile.height = th * DPR;
+    const t = tile.getContext('2d'); t.setTransform(DPR, 0, 0, DPR, 0, 0);
+    t.fillStyle = rgba(1);
+    for (let x = 0, k = 0; x < w; x += m, k++) if (c.bits[k % c.bits.length] === '1') t.fillRect(x, 0, m, bh);
+    t.fillStyle = rgba(0.7);
+    for (let x = 0; x < w; x++) if (c.bits[(x * 7 + c.i) % c.bits.length] === '1') t.fillRect(x, bh + 2, 1, 1 / DPR * (DPR > 1 ? 2 : 1));
+    return { tile, P, m, bh, th, w };
+  }
+
+  function setup() {
+    if (EINK) { W = 1200; H = 760; DPR = 2; } else { W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2); }
+    cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    X0 = Math.round(Math.max(170, W * 0.16)); X1 = W - 24; Y0 = TOP + 18; Y1 = H - FB - 14;
+    slot = (Y1 - Y0) / CH.length;
+    let yy = Y0;
+    for (const c of CH) { c.sh = (0.35 + 1.3 * c.n) / WSUM * (Y1 - Y0); c.y = yy; yy += c.sh; }
+    rows = CH.map((c) => ({ c, ...buildStrip(c) }));
+    writeHud();
+  }
+
+  // ---------- 一格畫面 ----------
+  function frame(t) {
+    ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
+    const fw = X1 - X0;
+    const warpX = (h) => X0 + (h / 24) * fw;
+    const scan = EINK ? warpX(HOUR) : X0 + ((t * 0.045) % 1) * fw;    // 讀取頭
+    const yOf = (r) => Math.round(r.c.y + (r.c.sh - r.th) / 2);
+    const mono = (px) => `${px}px Consolas, Menlo, monospace`;
+    // 經線先畫在帶子之間的縫（帶子蓋住的地方就是經線「在下面」）
+    for (let h = 0; h <= 24; h++) {
+      const x = Math.round(warpX(h)) + 0.5;
+      ctx.strokeStyle = rgba(h % 6 === 0 ? 0.5 : 0.3); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, Y0 - 8); ctx.lineTo(x, Y1 + 8); ctx.stroke();
+    }
+    const tags = [];
+    for (const r of rows) {
+      const { c } = r, y = yOf(r), sh = r.th * DPR;
+      const off = EINK ? 0 : ((t * (6 + 40 * c.n)) % r.P);          // 依數值速率平移
+      const seg = (xa, xb, a) => { if (xb <= xa) return; ctx.globalAlpha = a; ctx.drawImage(r.tile, (off + xa - X0) * DPR, 0, (xb - xa) * DPR, sh, xa, y, xb - xa, r.th); };
+      // 底：整條訊息極淡；亮段＝數值比例，從雜湊相位起、超出右緣就繞回左緣
+      ctx.fillStyle = BG; ctx.fillRect(X0, y - 1, fw, r.th + 2);
+      seg(X0, X1, EINK ? 0.1 : 0.09);
+      const xa = X0 + c.phase * fw, xb = xa + c.n * fw;
+      seg(xa, Math.min(X1, xb), EINK ? 0.95 : 0.92);
+      if (xb > X1) seg(X0, X0 + (xb - X1), EINK ? 0.95 : 0.92);
+      ctx.globalAlpha = 1;
+      // 亮段兩端的細針；終點旁寫數值（數字住在織物裡，不在左欄）
+      const xe = xb > X1 ? X0 + (xb - X1) : xb;
+      ctx.fillStyle = rgba(0.95);
+      ctx.fillRect(Math.round(xa), y - 2, 1, r.th + 4); ctx.fillRect(Math.round(xe), y - 4, 1, r.th + 8);
+      const label = c.unit.length > 1 ? `${c.v} ${c.unit}` : `${c.v}${c.unit}`;
+      ctx.font = mono(9); const lw = ctx.measureText(label).width;
+      const lx = Math.min(X1 - lw - 6, Math.round(xe) + 3);
+      tags.push([label, lx, y, lw]);
+    }
+    // 經線浮在上面的交點：帶子切開、經線加粗穿過（奇偶交替＝平紋）
+    for (let h = 0; h <= 24; h++) {
+      const x = Math.round(warpX(h));
+      for (const r of rows) if ((h + r.c.i) % 2 === 0) {
+        const y = yOf(r);
+        // 護邊留白 7px、經線 2px（每 6 小時 3px），遠看平紋要成立（Gemini 循環 2）
+        const ww = h % 6 === 0 ? 3 : 2;
+        ctx.fillStyle = BG; ctx.fillRect(x - 3, y - 2, 7 + ww - 1, r.th + 4);
+        ctx.fillStyle = rgba(h % 6 === 0 ? 1 : 0.85); ctx.fillRect(x, y - 2, ww, r.th + 4);
+      }
+    }
+    // 數值標籤最後畫，經線不切到字
+    ctx.font = mono(9);
+    for (const [label, lx, y, lw] of tags) {
+      ctx.fillStyle = BG; ctx.fillRect(lx - 2, y - 5, lw + 4, 11);
+      ctx.fillStyle = rgba(1); ctx.fillText(label, lx, y + 4);
+    }
+    // 快照時刻
+    const nx = Math.round(warpX(HOUR)) + 0.5;
+    ctx.strokeStyle = rgba(0.9); ctx.setLineDash([1, 2]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(nx, Y0 - 14); ctx.lineTo(nx, Y1 + 14); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = rgba(0.9); ctx.font = mono(9); ctx.fillText(D.time, nx + 3, Y0 - 8);
+    // 讀取頭（網頁版）：細線＋每條帶子正在讀的字元，反相小框
+    if (!EINK) {
+      ctx.fillStyle = rgba(0.9); ctx.fillRect(Math.round(scan), Y0 - 10, 1, Y1 - Y0 + 20);
+      for (const r of rows) {
+        const { c } = r, y = yOf(r), off = (t * (6 + 40 * c.n)) % r.P;
+        const k = Math.floor((scan - X0 + off) / r.m) % c.bits.length;
+        const ch = c.msg[Math.max(0, Math.min(c.msg.length - 1, Math.floor((k - 3) / 9)))];
+        const cy = Math.round(y + r.th / 2);
+        ctx.fillStyle = BG; ctx.fillRect(Math.round(scan) + 2, cy - 5, 8, 10);
+        ctx.strokeStyle = rgba(0.8); ctx.lineWidth = 1; ctx.strokeRect(Math.round(scan) + 2.5, cy - 4.5, 7, 9);
+        ctx.fillStyle = rgba(1); ctx.font = mono(9); ctx.fillText(ch, Math.round(scan) + 3, cy + 3);
+      }
+    }
+    // 左欄只留通道代號（小、淡）
+    ctx.font = mono(9); ctx.fillStyle = rgba(EINK ? 0.85 : 0.45);   // 電子紙淡灰易糊，加深
+    for (const r of rows) ctx.fillText(r.c.id, 24, Math.round(r.c.y + r.c.sh / 2 + 3));
+    rails();
+  }
+
+  function rails() {
+    ctx.fillStyle = BG; ctx.fillRect(0, 0, W, TOP); ctx.fillRect(0, H - FB, W, FB);
+    ctx.strokeStyle = rgba(0.5); ctx.lineWidth = 0.6;
+    ctx.beginPath(); ctx.moveTo(0, TOP + 0.5); ctx.lineTo(W, TOP + 0.5); ctx.moveTo(0, H - FB + 0.5); ctx.lineTo(W, H - FB + 0.5); ctx.stroke();
+    // 底部時間尺：00–24 時，對齊經線
+    const y = H - 14, fw = X1 - X0;
+    ctx.strokeStyle = rgba(EINK ? 0.8 : 0.45); ctx.lineWidth = 1; ctx.beginPath();
+    ctx.moveTo(X0, y + 0.5); ctx.lineTo(X1, y + 0.5);
+    for (let m = 0; m <= 24 * 4; m++) { const x = Math.round(X0 + m / 96 * fw) + 0.5; ctx.moveTo(x, y); ctx.lineTo(x, y - (m % 4 ? 3 : 7)); }
+    ctx.stroke();
+    ctx.fillStyle = rgba(EINK ? 0.9 : 0.55); ctx.font = '10px Consolas, Menlo, monospace';
+    for (let h = 0; h <= 24; h += 3) ctx.fillText(String(h).padStart(2, '0'), X0 + h / 24 * fw + 2, y - 10);
+  }
+
+  function writeHud() {
+    const $ = (id) => document.getElementById(id);
+    $('tl').style.cssText = 'left:24px;top:22px';
+    $('tl').innerHTML = '<span class="title">編碼織布</span>\n<span class="dim">ENCODED WEAVE</span>';
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">ASCII 8N1   ${CH.length} CHANNELS   MODULE 1–3 PX\nWEFT = DATA   WARP = HOUR 00–24\n${EINK ? 'READ HEAD @ ' + D.time : 'READ HEAD SWEEP 22 s'}</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:50px';
+    $('bl').innerHTML = '<span class="dim">緯線＝資料的 ASCII 條碼　亮段長＝數值比例　帶寬、細密度隨數值\n經線＝小時　虛線＝快照時刻</span>';
+    $('br').style.cssText = 'right:24px;bottom:50px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬快照 ${D.date} ${D.time}</span>\n<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup();
+  // 電子書版固定 1200×760；視窗較小（預覽）時整張縮放，不冒捲軸
+  if (EINK && innerWidth < 1200) document.getElementById('stage').style.zoom = String(innerWidth / 1200);
+  if (EINK) frame(0);
+  else {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const t0 = performance.now();
+    const loop = (now) => { frame((now - t0) / 1000 + 3); if (!reduce) requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+    addEventListener('resize', () => setup());
+  }
+})();
+</script>
+</body>
+</html>

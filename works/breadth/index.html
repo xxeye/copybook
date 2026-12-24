@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>字幅之間｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：只用數字做圖。七天的睡眠時數寫成七個大數字，排成兩行，睡得越久字越寬；每個數字外面有一圈圈等高線，走得越多圈越多、輪廓越粗，走最多那天的數字是實心的。沒有刻度。白底電子紙版與暗底網頁版，網頁版的數字一天一天出現。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 合成資料（取自 GPT repo rounds/21-sediment/fixture.json 的 days），不是即時資料 -->
+<script type="application/json" id="data">{"days":[
+  {"date":"12/02","sleep":6.1,"steps":5900},
+  {"date":"12/03","sleep":7.5,"steps":7940},
+  {"date":"12/04","sleep":6.8,"steps":4200},
+  {"date":"12/05","sleep":8.4,"steps":9420},
+  {"date":"12/06","sleep":8.1,"steps":7100},
+  {"date":"12/07","sleep":6.5,"steps":5300},
+  {"date":"12/08","sleep":7.2,"steps":3840}]}</script>
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const $ = id => document.getElementById(id);
+  const DAYS = JSON.parse($('data').textContent).days;
+  // ?sleep=a,b,…&steps=…（七個數，舊到新）可換值測
+  for (const k of ['sleep', 'steps']) if (Q.get(k)) Q.get(k).split(',').slice(0, 7).forEach((v, i) => { if (DAYS[i] && isFinite(+v)) DAYS[i][k] = +v; });
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const TOP = 62, FB = 90, FONT = '300 {S}px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
+  let W, H, FH, DPR = 1;
+
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    const dpr = DPR = EINK ? 2 : Math.min(2, devicePixelRatio || 1);
+    cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function draw(grow) {   // grow 0–7：網頁版已撐開到第幾個字（可帶小數）
+    ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fillRect(0, 0, W, H);
+    const ink = EINK ? '0,0,0' : '222,234,230', paper = EINK ? '#fff' : '#050607';
+    ctx.fillStyle = `rgba(${ink},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    // v3：兩行（4＋3）大字；每個數字畫成同心等高線，圈數＝步數／1500（筆畫交疊處自然融合）
+    const SZ = FH * 0.56, font = FONT.replace('{S}', SZ);
+    ctx.font = font; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
+    const items = DAYS.map((d, i) => { const t = d.sleep.toFixed(1), w0 = ctx.measureText(t).width, sx = (d.sleep / 8) * clamp(grow - i, 0, 1); return { d, t, w0, sx, w: w0 * sx }; });
+    const rows = [items.slice(0, 4), items.slice(4)], gapW = SZ * 0.34;   // v9：組距拉開，免得 6.1／7.5 黏成一串
+    // v7：字放大到左右出血（較寬那行比畫面寬 8%），兩行的等高線在中間疊成一片
+    // v8：不出血（盲評嫌裁切突兀），留邊
+    const k = 0.94 * Math.min(...rows.map(r => W / (r.reduce((s, it) => s + it.w0 * it.d.sleep / 8, 0) + gapW * (r.length - 1))));
+    rows.forEach((row, ri) => {
+      const tot = row.reduce((s, it) => s + it.w, 0) + gapW * (row.length - 1);
+      let x = (W - tot * k) / 2;   // v5：兩行都置中，上下行的等高線在中間相撞
+      const base = TOP + FH * (ri === 0 ? 0.5 : 0.92);
+      for (const it of row) {
+        if (it.sx <= 0) continue;
+        it.x = x; it.base = base;
+        x += (it.w + gapW) * k;
+      }
+    });
+    // v4：地形場。七個字畫進標籤遮罩，算到最近字形的距離（chamfer 兩趟，連同是哪個字），
+    // 再畫距離的等值線：每個字往外的圈數＝步數／800，越外越淡；和鄰字的圈在交界自然相撞切齊
+    const D = DPR, PW = W * D, PH = H * D, mc = document.createElement('canvas'); mc.width = PW; mc.height = PH;
+    const m = mc.getContext('2d'); m.setTransform(D, 0, 0, D, 0, 0); m.font = font; m.textBaseline = 'alphabetic';
+    items.forEach((it, i) => { if (it.sx <= 0) return; m.save(); m.translate(it.x, it.base); m.scale(it.sx * k, k); m.fillStyle = `rgb(${(i + 1) * 30},0,0)`;   /* 標籤間隔 30：反鋸齒邊緣的色值誤差不會跳到鄰字（v5 的放射雜紋就是這個） */ m.fillText(it.t, 0, 0); m.restore(); });
+    const md = m.getImageData(0, 0, PW, PH).data, N = PW * PH, dist = new Float32Array(N), lab = new Uint8Array(N);
+    // v5：改用精確歐氏距離（Felzenszwalb 兩趟），v4 的 chamfer 會出八角形鋸齒；同時記下最近的字形像素，取它的標籤
+    const BIG = 1e10, colY = new Int32Array(N), g = new Float64Array(N);
+    for (let x = 0; x < PW; x++) {
+      let last = -1;
+      for (let y = 0; y < PH; y++) { const p = y * PW + x; if (md[p * 4 + 3] > 127) last = y; colY[p] = last; }
+      last = -1;
+      for (let y = PH - 1; y >= 0; y--) { const p = y * PW + x; if (md[p * 4 + 3] > 127) last = y; if (last >= 0 && (colY[p] < 0 || last - y < y - colY[p])) colY[p] = last; g[p] = colY[p] < 0 ? BIG : (colY[p] - y) * (colY[p] - y); }
+    }
+    const v = new Int32Array(PW), z = new Float64Array(PW + 1);
+    for (let y = 0; y < PH; y++) {
+      const row = y * PW; let kk = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+      for (let q = 1; q < PW; q++) {
+        const fq = g[row + q]; if (fq >= BIG) continue;
+        if (g[row + v[0]] >= BIG) { v[0] = q; continue; }
+        let s;
+        while (true) { const r = v[kk]; s = ((fq + q * q) - (g[row + r] + r * r)) / (2 * q - 2 * r); if (s <= z[kk] && kk > 0) kk--; else break; }
+        if (s <= z[kk]) { v[kk] = q; } else { kk++; v[kk] = q; z[kk] = s; } z[kk + 1] = Infinity;
+      }
+      if (g[row + v[0]] >= BIG) { for (let q = 0; q < PW; q++) dist[row + q] = 1e9; continue; }
+      kk = 0;
+      for (let q = 0; q < PW; q++) {
+        while (z[kk + 1] < q) kk++;
+        const r = v[kk], d2 = (q - r) * (q - r) + g[row + r];
+        dist[row + q] = Math.sqrt(d2); const sp = colY[row + r] * PW + r; lab[row + q] = Math.round(md[sp * 4] / 30);
+      }
+    }
+    const img = ctx.getImageData(0, 0, PW, PH), px = img.data, inkC = EINK ? [0, 0, 0] : [222, 234, 230];
+    // v5：線距 3.6→5.5、線寬 1，縮小顯示時不再出放射狀疊紋
+    const gapP = 5.5 * D, lwP = 1 * D, y0 = (TOP + 4) * D, y1 = (H - FB - 4) * D;
+    const reach = items.map(it => clamp(it.d.steps / 1000, 1, 12));
+    const TOPI = items.reduce((b, it, i) => it.d.steps > items[b].d.steps ? i : b, 0);
+    for (let p = 0; p < N; p++) {
+      const y = (p / PW) | 0; if (y < y0 || y > y1) continue;
+      const d = dist[p]; if (d > 1e8) continue;
+      if (d === 0) { if (lab[p] - 1 === TOPI) { for (let c = 0; c < 3; c++) px[p * 4 + c] = inkC[c]; } continue; }   // v6：走最多的那天實心墨，當主體
+      const r = d / gapP, R = reach[lab[p] - 1]; if (r > R) continue;
+      const dd = Math.abs(d - Math.round(d / gapP) * gapP), cov = clamp(lwP / 2 + 0.5 - dd, 0, 1);   // 反鋸齒的線覆蓋率
+      let a = 0;
+      if (d < D * (0.8 + items[lab[p] - 1].d.steps / 3000)) a = 1;   // v8：字形輪廓粗細也隨步數（約 2–4px），七組有輕重
+      else if (cov > 0 && d > gapP * 0.5) a = cov * (0.32 + 0.6 * Math.pow(1 - r / (R + 0.5), 0.8));   // v6：外圈最淡也留 0.32，電子紙上才不糊   // 等高線，越外越淡
+      if (!a) continue;
+      for (let c = 0; c < 3; c++) px[p * 4 + c] = px[p * 4 + c] * (1 - a) + inkC[c] * a;
+    }
+    ctx.putImageData(img, 0, 0);
+    ctx.font = '11px Consolas, monospace'; ctx.fillStyle = `rgba(${ink},0.6)`; ctx.textAlign = 'left';
+    // v7：拿掉每字下的日期（日期只留資訊帶）；重畫上下兩條分隔線，蓋住出血的等高線
+    ctx.fillStyle = `rgba(${ink},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    hud();
+  }
+
+  function hud() {
+    const avg = (DAYS.reduce((s, d) => s + d.sleep, 0) / 7).toFixed(1), st = DAYS.reduce((s, d) => s + d.steps, 0);
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">字幅之間</span>\n<span class="dim">WIDTH = SLEEP · STROKE = STEPS</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">字越寬睡越久\n線越粗走越多</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${avg}</span> 小時 <span class="dim">平均睡眠</span>   <span class="big">${st}</span> 步 <span class="dim">七日</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬 ${DAYS[0].date}–${DAYS[6].date}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup();
+  if (EINK) { if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200); draw(7); }
+  else {
+    // 網頁版：距離場算一次要幾百毫秒，改成一天一天加進來（每 0.7 秒一個字），不逐格動畫
+    let g = 0; const step = () => { g++; draw(g); if (g < 7) setTimeout(step, 700); };
+    step();
+    let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(7); }, 200); });
+  }
+})();
+</script>
+</body>
+</html>

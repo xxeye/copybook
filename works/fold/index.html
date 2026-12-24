@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>折入一天｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：一天的 1440 分鐘折成一條 Hilbert 曲線，走過 8×8 共 64 格，每格 22.5 分鐘。睡眠的時段畫成粗墨，行程是三股細線並行，步行是斷續短劃，空白的時間只留極淡的細線。白底電子紙版與暗底網頁版，網頁版看得到線從午夜一路畫到深夜。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 合成資料（取自 GPT repo rounds/21-sediment/fixture.json 的 events），不是即時資料 -->
+<script type="application/json" id="data">{"date":"12/08","events":[
+  {"start":0,"minutes":432,"kind":"睡眠"},
+  {"start":468,"minutes":25,"kind":"步行"},
+  {"start":540,"minutes":120,"kind":"行程"},
+  {"start":690,"minutes":90,"kind":"行程"},
+  {"start":789,"minutes":28,"kind":"步行"},
+  {"start":832,"minutes":105,"kind":"行程"},
+  {"start":1020,"minutes":75,"kind":"行程"},
+  {"start":1125,"minutes":26,"kind":"步行"}]}</script>
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const $ = id => document.getElementById(id);
+  const D = JSON.parse($('data').textContent);
+  // ?sleep=分鐘 改睡眠長度（從午夜起算）；?shift=分鐘 把其餘事件整體挪動，可換值測
+  if (Q.get('sleep')) D.events[0].minutes = clamp(+Q.get('sleep'), 0, 720);
+  if (Q.get('shift')) D.events.slice(1).forEach(e => e.start = clamp(e.start + +Q.get('shift'), 0, 1439));
+  const kindAt = t => { for (const e of D.events) if (t >= e.start && t < e.start + e.minutes) return e.kind; return ''; };
+  const sum = k => D.events.filter(e => e.kind === k).reduce((s, e) => s + e.minutes, 0);
+
+  // Hilbert 曲線：第 d 格（0–63）在 8×8 格裡的座標
+  function d2xy(n, d) {
+    let x = 0, y = 0, t = d;
+    for (let s = 1; s < n; s *= 2) {
+      const rx = 1 & (t / 2), ry = 1 & (t ^ rx);
+      if (ry === 0) { if (rx === 1) { x = s - 1 - x; y = s - 1 - y; } [x, y] = [y, x]; }
+      x += s * rx; y += s * ry; t = Math.floor(t / 4);
+    }
+    return [x, y];
+  }
+  const N = +(Q.get('n') ?? 16), CELLS = N * N, MIN = 1440 / CELLS;   // v2：8×8 → 16×16，每格約 5.6 分鐘
+  const wob = (x, y, k) => Math.sin(x * 0.031 + k * 1.7) * Math.cos(y * 0.027 - k * 2.3) + 0.5 * Math.sin((x + y) * 0.071 + k);
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const TOP = 62, FB = 90;
+  let W, H, FH, S, OX, OY, PTS = [];
+
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    const dpr = EINK ? 2 : (devicePixelRatio || 1);
+    cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    S = Math.min(FH - 90, W * 0.62); OX = W * 0.46 - S / 2; OY = TOP + (FH - S) / 2;
+    // 每格中心；線在相鄰格中心之間走，每段切 12 小段，各自照那一刻的事件上樣式
+    const c = d => { const [x, y] = d2xy(N, d); return [OX + (x + 0.5) * S / N, OY + (y + 0.5) * S / N]; };
+    // 自評 v1 轉角太硬像迷宮：先在每段中間加點，再用 Chaikin 磨圓 4 次，轉角變成圓弧
+    let P = [];
+    for (let d = 0; d < CELLS; d++) { const [x, y] = c(d); P.push([x, y, d]); if (d < CELLS - 1) { const [x2, y2] = c(d + 1); for (let k = 1; k < 4; k++) P.push([x + (x2 - x) * k / 4, y + (y2 - y) * k / 4, d + k / 4]); } }
+    for (let it = 0; it < 4; it++) {
+      const Q2 = [P[0]];
+      for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1]; Q2.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25, a[2] * 0.75 + b[2] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75, a[2] * 0.25 + b[2] * 0.75]); }
+      Q2.push(P[P.length - 1]); P = Q2;
+    }
+    PTS = [];
+    for (let i = 0; i < P.length - 1; i++) {
+      const a = P[i], b = P[i + 1], t = ((a[2] + b[2]) / 2 + 0.5) * MIN;
+      PTS.push({ x0: a[0], y0: a[1], x1: b[0], y1: b[1], t, k: kindAt(t), dx: b[0] - a[0], dy: b[1] - a[1] });
+    }
+  }
+
+  // v4 剪紙墨塊：不畫路徑線。每件事佔到的 Hilbert 格子用 metaball 融成圓潤的塊，
+  // 睡眠＝橫紋（越往核心紋越粗越濃），行程＝45° 細斜線，步行＝實心小黑塊；空白格不畫
+  function paint(upto) {
+    const dpr = cv.width / W, PW = Math.ceil(S * dpr) + 2, img = ctx.getImageData(Math.floor(OX * dpr) - 1, Math.floor(OY * dpr) - 1, PW, PW), px = img.data;
+    const cs = S / N, KIND = [], IDX = [], ink = EINK ? [0, 0, 0] : [222, 234, 230];
+    for (let d = 0; d < CELLS; d++) { const [x, y] = d2xy(N, d), t = (d + 0.5) * MIN; KIND[y * N + x] = t <= upto ? kindAt(t) : ''; IDX[y * N + x] = d; }
+    if (Q.get('sharp')) {   // v5：銳利方格切邊＋白折痕（相鄰但不在同一段路徑上的格子之間留一道白縫）；盲評 5（疊紋），v6 回到圓塊，?sharp=1 可看
+      for (let j = 0; j < PW; j++) for (let i = 0; i < PW; i++) {
+        const X = (i - 1) / dpr, Y = (j - 1) / dpr, u = Math.floor(X / cs), v = Math.floor(Y / cs);
+        if (u < 0 || v < 0 || u >= N || v >= N) continue;
+        const k = KIND[v * N + u]; if (!k) continue;
+        const lx = X - u * cs, ly = Y - v * cs, d = IDX[v * N + u], t = (d + 0.5) * MIN, xs = X + OX, ys = Y + OY;
+        const nb = (du, dv) => { const uu = u + du, vv = v + dv; if (uu < 0 || vv < 0 || uu >= N || vv >= N) return 0; if (KIND[vv * N + uu] !== k) return 0; return Math.abs(IDX[vv * N + uu] - d) === 1 ? 2 : 1; };
+        const e = 0.9, edges = [[lx < e, -1, 0], [lx > cs - e, 1, 0], [ly < e, 0, -1], [ly > cs - e, 0, 1]];
+        let a = -1;
+        for (const [on, du, dv] of edges) { if (!on) continue; const r = nb(du, dv); if (r === 0) a = 0.95; else if (r === 1) a = 0; }   // 外緣黑剪口；同類但非路徑相鄰＝白折痕
+        if (a < 0) {
+          if (k === '睡眠') { const gap = 2.4 + 2.2 * clamp(t / 450, 0, 1), ph = (ys % gap) / gap; a = Math.abs(ph - 0.5) < 0.27 ? 0.95 : 0.06; }   // 入睡時紋密、快醒時疏
+          else if (k === '行程') { const ph = ((xs + ys) % 4.6) / 4.6; a = Math.abs(ph - 0.5) < 0.16 ? 0.8 : 0.03; }
+          else { const ph = (xs % 2.4) / 2.4; a = Math.abs(ph - 0.5) < 0.2 && Math.abs(ly - cs / 2) < cs * 0.32 ? 0.9 : 0; }   // 步行：細密短豎線
+        }
+        if (!a) continue;
+        const p = (j * PW + i) * 4; for (let c = 0; c < 3; c++) px[p + c] = px[p + c] * (1 - a) + ink[c] * a;
+      }
+      ctx.putImageData(img, Math.floor(OX * dpr) - 1, Math.floor(OY * dpr) - 1);
+      return;
+    }
+    const SIG = { '睡眠': 0.62, '行程': 0.55, '步行': 0.5 };
+    for (let j = 0; j < PW; j++) for (let i = 0; i < PW; i++) {
+      const X = (i - 1) / dpr, Y = (j - 1) / dpr, gx = X / cs - 0.5, gy = Y / cs - 0.5, cx = Math.round(gx), cy = Math.round(gy);
+      const f = { '睡眠': 0, '行程': 0, '步行': 0 };
+      for (let v = cy - 2; v <= cy + 2; v++) for (let u = cx - 2; u <= cx + 2; u++) {
+        if (u < 0 || v < 0 || u >= N || v >= N) continue; const k = KIND[v * N + u]; if (!k) continue;
+        const dx = gx - u, dy = gy - v; f[k] += Math.exp(-(dx * dx + dy * dy) / (SIG[k] * SIG[k]));
+      }
+      let a = 0;
+      const T = 0.55, xs = X + OX, ys = Y + OY;
+      if (f['睡眠'] > T) {   // 橫紋：線距 3px，越深處線越粗
+        // v6：線距隨時間由 3.5 放寬到 6（入睡密、醒前疏），避免縮小時的疊紋
+        // v7：線距固定 5.5（不再每格不同，免接縫與疊紋），只讓線寬隨深度變、隨時間變細（入睡粗、醒前細）；時間用連續的 gy 估，不取整格
+        const tc = clamp((gy + 0.5) / N, 0, 1), gap = 5.5;
+        const depth = Math.min(1, (f['睡眠'] - T) / 1.6), ph = (ys % gap) / gap, w = (0.3 + 0.35 * depth) * (1.15 - 0.5 * tc);
+        a = Math.abs(ph - 0.5) < w / 2 ? 0.95 : 0.08 + 0.25 * depth;
+        if (f['睡眠'] < T + 0.08) a = 0.9;   // 外緣一道剪口
+      } else if (f['行程'] > T) {
+        const ph = ((xs + ys) % 4.6) / 4.6; a = Math.abs(ph - 0.5) < 0.16 ? 0.8 : 0.04;
+        if (f['行程'] < T + 0.07) a = 0.75;
+      } else if (f['步行'] > T) { const ph = (xs % 3) / 3; a = Math.abs(ph - 0.5) < 0.17 ? 0.9 : 0; }   // v6：步行改短豎線，不再像盲文黑點
+      if (!a) continue;
+      const p = (j * PW + i) * 4; for (let c = 0; c < 3; c++) px[p + c] = px[p + c] * (1 - a) + ink[c] * a;
+    }
+    ctx.putImageData(img, Math.floor(OX * dpr) - 1, Math.floor(OY * dpr) - 1);
+  }
+
+  function draw(upto) {   // upto：網頁版已經畫到一天的第幾分鐘
+    ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fillRect(0, 0, W, H);
+    const ink = EINK ? '0,0,0' : '222,234,230';
+    ctx.fillStyle = `rgba(${ink},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    ctx.lineCap = 'round';
+    if (!Q.get('lines')) {
+      // v7：一條極淡的 Hilbert 細線串起全天，墨塊壓在上面
+      ctx.strokeStyle = `rgba(${ink},0.16)`; ctx.lineWidth = 0.6; ctx.beginPath();
+      for (const p of PTS) { if (p.t > upto) break; ctx.moveTo(p.x0, p.y0); ctx.lineTo(p.x1, p.y1); }
+      ctx.stroke();
+      paint(upto);
+    }
+    if (Q.get('lines')) for (const p of PTS) {   // v1–v3 的路徑線畫法，?lines=1 可看
+      if (p.t > upto) break;
+      const L = Math.hypot(p.dx, p.dy) || 1, nx = -p.dy / L, ny = p.dx / L;
+      const seg = (o, w, a) => { ctx.beginPath(); ctx.moveTo(p.x0 + nx * o, p.y0 + ny * o); ctx.lineTo(p.x1 + nx * o, p.y1 + ny * o); ctx.lineWidth = w; ctx.strokeStyle = `rgba(${ink},${a})`; ctx.stroke(); };
+      // v2：每種事件都由細墨絲疊成；絲與絲的間距隨位置起伏，粗細有機，不是均勻的向量線
+      const threads = (n, gap, w, a) => { for (let j = 0; j < n; j++) { const o = (j - (n - 1) / 2) * gap * (1 + 0.35 * wob(p.x0, p.y0, j)); seg(o, w, a); } };
+      // v3：空白時間不畫線（迷宮感來自整條路徑都看得到），只留格心小點；只有發生事情的時段才有墨
+      if (p.k === '睡眠') threads(7, 1.5, 0.75, 0.78);                       // 睡眠：七股絲，間距起伏大
+      else if (p.k === '行程') threads(3, 2.2, 0.7, 0.8);                    // 行程：三股
+      else if (p.k === '步行') { if (Math.floor(p.t * 1.5) % 3 === 0) { ctx.beginPath(); ctx.arc(p.x0, p.y0, 1.3, 0, 7); ctx.fillStyle = `rgba(${ink},0.9)`; ctx.fill(); } }   // 步行：一串細點
+    }
+    // 格心小點：一天的格子都在，只是空著
+    ctx.fillStyle = `rgba(${ink},0.35)`;
+    for (let d = 0; d < CELLS; d++) { if ((d + 0.5) * MIN > upto || kindAt((d + 0.5) * MIN)) continue; const [x, y] = d2xy(N, d); ctx.fillRect(OX + (x + 0.5) * S / N - 0.7, OY + (y + 0.5) * S / N - 0.7, 1.4, 1.4); }
+    ctx.font = '11px Consolas, monospace'; ctx.fillStyle = `rgba(${ink},0.55)`;
+    const [sx, sy] = d2xy(N, 0), [ex, ey] = d2xy(N, CELLS - 1);
+    ctx.textAlign = 'right'; ctx.fillText('00:00', OX - 14, OY + (sy + 0.5) * S / N + 4);
+    if (upto >= 1440) { ctx.textAlign = 'left'; ctx.fillText('24:00', OX + S + 14, OY + (ey + 0.5) * S / N + 4); }
+    ctx.textAlign = 'left';
+    hud();
+  }
+
+  function hud() {
+    const h = m => (m / 60).toFixed(1);
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">折入一天</span>\n<span class="dim">HILBERT ${N}×${N} · ${MIN.toFixed(1)} MIN / CELL</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">橫紋 睡眠   斜線 行程   豎線 步行</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${h(sum('睡眠'))}</span> 小時睡眠   <span class="big">${h(sum('行程'))}</span> 小時行程   <span class="big">${sum('步行')}</span> 分鐘步行`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬 ${D.date}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup();
+  if (EINK) { if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200); draw(1440); }
+  else {
+    // 網頁版：線從午夜一路畫到深夜，約 10 秒
+    const t0 = performance.now();
+    const tick = now => { const m = Math.min(1440, (now - t0) / 10000 * 1440); draw(m); if (m < 1440) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(1440); }, 200); });
+  }
+})();
+</script>
+</body>
+</html>

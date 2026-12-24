@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>雙源波痕｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：兩個點波源的干涉場。5 小時額度剩餘和每週額度剩餘各決定一個波源的波長，兩組圓形波前相遇後疊成等相位細線，相消的節線處線條斷開、留出放射狀的空隙。網頁版波前持續向外傳，另有白底電子紙靜態版。像水面兩顆石子的波紋、干涉條紋、池田亮司式的極細線。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 合成資料（取自 GPT repo fixture.json），不是即時資料 -->
+<script type="application/json" id="data">{"date":"2026-12-08","time":"02:44","claude":{"five_hour_remaining_pct":36,"weekly_remaining_pct":6}}</script>
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const D = JSON.parse(document.getElementById('data').textContent);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  // ?five=&week= 可換值測
+  const five = clamp(+(Q.get('five') ?? D.claude.five_hour_remaining_pct), 0, 100), week = clamp(+(Q.get('week') ?? D.claude.weekly_remaining_pct), 0, 100);
+  const LA = 20 + five * 0.5, LB = 20 + week * 0.5;   // 剩得越多，波長越長（越從容）
+
+  const TOP = 62, FB = 90, NL = 5;   // 每個波長畫 5 條等相位線；電子書版 2× 超取樣，才不會出摩爾紋和碎線
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  let W, H, FH, SA, SB, img, S;
+
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    S = EINK ? 0.5 : 1;   // 電子書版 2 倍超取樣再縮小；網頁版用原解析度（半解析度會出摩爾紋）
+    cv.width = W; cv.height = H; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    SA = [W * 0.36, TOP + FH * 0.42]; SB = [W * 0.66, TOP + FH * 0.6];
+    img = ctx.createImageData(Math.ceil(W / S), Math.ceil(FH / S));
+  }
+
+  function render(t) {
+    const w = img.width, h = img.height, d = img.data, kA = 2 * Math.PI / LA, kB = 2 * Math.PI / LB;
+    const prev = new Float32Array(w);
+    for (let py = 0; py < h; py++) {
+      const y = TOP + py * S; let left = 0;
+      for (let px = 0; px < w; px++) {
+        const x = px * S;
+        const rA = Math.hypot(x - SA[0], y - SA[1]) + 1, rB = Math.hypot(x - SB[0], y - SB[1]) + 1;
+        // 兩個波的複數和
+        // 距離衰減放緩（r^-0.3），遠處的波紋才不會淡到看不見
+        const aA = Math.pow(rA / 40 + 1, -0.3), aB = Math.pow(rB / 40 + 1, -0.3);
+        const re = aA * Math.cos(kA * rA - t) + aB * Math.cos(kB * rB - t), im = aA * Math.sin(kA * rA - t) + aB * Math.sin(kB * rB - t);
+        const E = Math.hypot(re, im), ph = Math.atan2(im, re) / (2 * Math.PI) * NL;   // 等相位：每波長 NL 條
+        const fr = Math.abs(ph - Math.round(ph));
+        // 用相鄰像素估相位的變化率，線寬換算成約 1px（處理 ±NL/2 的跳接）
+        const dw = (a, b) => { let q = Math.abs(a - b) % NL; return Math.min(q, NL - q); };
+        const gr = (px ? dw(ph, left) : 0) + (py ? dw(ph, prev[px]) : 0) + 1e-3;
+        left = ph; prev[px] = ph;
+        // 振幅取 2 次方決定線寬（相長峰粗黑）；低振幅處保留一條等寬極細淡線，不整塊留白；只有真正的節線（|ψ|→0）才斷
+        const e2 = Math.pow(clamp(E / 1.6, 0, 1), 2);
+        // 低振幅的淡線再細再淡，讓相消帶讀成亮的留白帶；相長峰維持粗黑，黑白主次才拉得開
+        let line = clamp(1 - fr / (gr * (0.12 + 3.8 * e2 * e2 / (e2 + 0.08)) / Math.max(S, 0.5)), 0, 1);
+        line *= clamp(0.12 + e2 * 3.5, 0, 1) * clamp(E / 0.06, 0, 1);
+        const o = (py * w + px) * 4;
+        if (EINK) { const c = 255 - 235 * line; d[o] = d[o + 1] = d[o + 2] = c; }
+        else { const l = 6 + 215 * line; d[o] = l * 0.86; d[o + 1] = l; d[o + 2] = l * 0.95; }
+        d[o + 3] = 255;
+      }
+    }
+  }
+
+  function draw(t) {
+    ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fillRect(0, 0, W, H);
+    render(t);
+    if (S === 1) ctx.putImageData(img, 0, TOP);
+    else { const off = new OffscreenCanvas(img.width, img.height); off.getContext('2d').putImageData(img, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(off, 0, TOP, img.width * S, img.height * S); }
+    const ink = EINK ? '0,0,0' : '222,234,230';
+    // 波源：清出小圓、細圈、標籤
+    [[SA, 'A', five, LA], [SB, 'B', week, LB]].forEach(([[X, Y], n, v, L]) => {
+      ctx.beginPath(); ctx.arc(X, Y, 9, 0, Math.PI * 2); ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fill();
+      ctx.lineWidth = 0.8; ctx.strokeStyle = `rgba(${ink},0.85)`; ctx.stroke();
+      ctx.beginPath(); ctx.arc(X, Y, 2.5, 0, Math.PI * 2); ctx.fillStyle = `rgba(${ink},1)`; ctx.fill();
+      ctx.font = '10px Consolas, monospace'; ctx.textBaseline = 'middle';
+      const tx = `${n} · λ ${L.toFixed(1)}px`, tw = ctx.measureText(tx).width;
+      ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fillRect(X + 14, Y - 22, tw + 8, 15);
+      ctx.fillStyle = `rgba(${ink},0.9)`; ctx.fillText(tx, X + 18, Y - 14);
+    });
+    ctx.fillStyle = `rgba(${ink},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    ctx.font = '10px Consolas, monospace'; ctx.textBaseline = 'top'; const ry = H - 14;
+    ctx.fillStyle = `rgba(${ink},0.6)`; ctx.fillRect(24, ry, W - 48, 1);
+    for (let x = 0; x <= W - 48; x += 20) { const T = x % 100 === 0 ? 6 : 3; ctx.fillRect(24 + x, ry - T, 1, T); if (x % 100 === 0) ctx.fillText(String(x).padStart(4, '0'), 24 + x, ry - 18); }
+  }
+
+  const $ = (id) => document.getElementById(id);
+  function hud() {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">雙源波痕</span>\n<span class="dim">TWO-SOURCE INTERFERENCE</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">ψ = Σ r^-½ · e^{i(kr − ωt)}   ISO-PHASE ×${NL} / λ\nNODAL GAPS WHERE |ψ| → 0</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${five}%</span> 5 小時額度剩餘 → 波源 A <span class="dim">λ ${LA.toFixed(1)}</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `波源 B <span class="dim">λ ${LB.toFixed(1)}</span> ← 每週額度剩餘 <span class="big">${week}%</span>\n<span class="dim">模擬快照 ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup(); hud();
+  if (EINK) { if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200); draw(0); }
+  else {
+    const t0 = performance.now();
+    const loop = (now) => { draw((now - t0) / 1000 * 1.6); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+    let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); hud(); }, 200); });
+  }
+})();
+</script>
+</body>
+</html>

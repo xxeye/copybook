@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一畫｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：一天是一道從左寫到右的毛筆橫畫，睡著的時段是濃墨，在路上的時段是飛白，走路的步數是刻進筆畫的白痕。白底電子紙版與暗底網頁版。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 模擬讀值（GPT repo rounds/06-voices 的基準 A：睡眠 7.2 小時、行程 6.5 小時、3,840 步），不是即時資料 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const $ = id => document.getElementById(id);
+  const num = (k, d) => (Q.get(k) && isFinite(+Q.get(k))) ? +Q.get(k) : d;
+  const SLEEP = clamp(num('sleep', 7.2), 0, 14), TRAVEL = clamp(num('travel', 6.5), 0, 12), STEPS = Math.round(clamp(num('steps', 3840), 0, 30000));
+  // 一天從 0 時起：先睡 SLEEP 小時，9 時出門走 TRAVEL 小時；步行在 13:09 和 18:20 兩段
+  // v4：步行放在行程之後的淡墨區（落在飛白裡會看不出來）
+  const T0 = Math.max(SLEEP, 9), T1 = Math.min(24, T0 + TRAVEL), WS = Math.min(T1 + 0.7, 19), WALKS = [[WS, 0.55], [Math.min(WS + 2.4, 20.5), 0.45]];
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const TOP = 62, FB = 90;
+  let W, H, FH, DPR = 1;
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    DPR = EINK ? 2 : Math.min(2, devicePixelRatio || 1);
+    cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  // 一維平滑雜訊：每根筆毛一條
+  function noise1(R, n) { const a = Array.from({ length: n + 2 }, () => R()); return x => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return a[clamp(i, 0, n)] * (1 - u) + a[clamp(i + 1, 0, n + 1)] * u; }; }
+  const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+
+  function draw() {
+    const ink = EINK ? [0, 0, 0] : [222, 234, 230], inkS = ink.join(','), bg = EINK ? '#fff' : '#050607';
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    const R = rng(624);
+    const x0 = W * 0.07, x1 = W * 0.93, cy = TOP + FH * 0.5, HH = Math.min(FH * 0.17, 70);
+    const hx = h => x0 + (x1 - x0) * h / 24, xh = x => (x - x0) / (x1 - x0) * 24;
+    // 筆壓：起筆重按、中段平、收筆提起變細
+    // v2：起筆先頓（略鼓），收筆提起往上挑
+    const press = h => (0.6 + 0.55 * Math.exp(-((h - 0.45) ** 2) / 0.12) + 0.4 * smooth(0, 0.8, h)) / 1.15 * (1 - 0.8 * smooth(21, 24, h)) * (1 + 0.06 * Math.sin(h * 0.9));
+    const wave = h => Math.sin(h * 0.26 + 0.4) * HH * 0.35 - (h / 24) * HH * 0.4 - smooth(21.5, 24, h) ** 2 * HH * 0.9;
+    // v2：深淺分六檔，交界才有過渡
+    const AL = [0.2, 0.33, 0.47, 0.62, 0.78, 0.95], NB = 80, buckets = AL.map(() => new Path2D());
+    // v6：整束筆毛一起斷開的大塊飛白（全筆共用兩條雜訊：何時斷、斷在哪一帶）
+    const gN = noise1(R, 100), gC = noise1(R, 100);
+    for (let b = 0; b < NB; b++) {
+      const o = (b / (NB - 1)) * 2 - 1, nz = noise1(R, 400), nz2 = noise1(R, 400), edge = Math.abs(o);
+      const lane = (R() - 0.5) * 0.02, js = (R() - 0.5) * 3, jt = (R() - 0.5) * 1.8, vo = (R() - 0.5) * 0.14;   // v2：每根毛的交界各自錯開
+      // v6：起筆不齊，外側的毛晚一點落紙，中間幾根先探出去
+      const st = edge * edge * 18 + (R() - 0.5) * 16;
+      let pen = -1;
+      for (let x = x0 - 9; x <= x1; x += 1.5) {
+        if (x < x0 + st) continue;
+        const h = xh(x), p = press(h);
+        // 這根毛在這一點有沒有沾到墨：睡＝濃、行程＝飛白、醒著＝淡
+        // v7：濃轉淡的過渡拉長
+        const sl = 1 - smooth(SLEEP - 1.3 + js, SLEEP + 1.3 + js, h);
+        const tr = smooth(T0 - 0.5 + jt, T0 + 0.5 + jt, h) * (1 - smooth(T1 - 0.5 + jt, T1 + 0.5 + jt, h));
+        const n = nz(h * 9), n2 = nz2(h * 1.2);
+        // 醒著的淡墨：筆上的墨越寫越少（出門後重新沾一次）
+        // v3：墨量連續變化（不在 T1 跳一階），每根毛再加固定偏移，換檔位置才不會排成直條
+        // v4：20 時後墨往深走（枯筆是黑細絲，不是平灰）；每點再加一點高頻抖動
+        const left = 0.62 - 0.02 * (h - SLEEP) + 0.12 * smooth(T1 - 0.5 + jt, T1 + 2.5 + jt, h) + 0.25 * smooth(19 + jt, 23.5, h);   // v5：重新沾墨和收筆轉深都放慢、每根毛錯開
+        let v = sl * (0.93 + 0.07 * n) + (1 - sl) * (clamp(left, 0.25, 0.9) + 0.08 * (n - 0.5) + vo + 0.08 * (nz(h * 37) - 0.5) + 0.3 * tr * smooth(0.45, 0.8, n));
+        // v7：上面那行最後一項＝飛白裡留下的筆絲帶枯黑，不是平灰
+        // 飛白：低頻雜訊沿筆走向拉長，筆毛一段一段斷開
+        if (tr > 0 && n2 < (0.4 + edge * 0.25) * tr) v = 0;
+        if (tr > 0.5 && gN(h * 0.9) < 0.22 && Math.abs(o - (gC(h * 0.4) * 1.4 - 0.7)) < 0.3) v = 0;
+        // 邊緣毛刷不齊；收筆處外側先乾
+        if (edge > 0.82 && n < (edge - 0.82) * 5 + smooth(20, 24, h) * 0.5) v = 0;
+        // v3：收筆整枝筆漸漸乾掉，筆絲一路貫穿到收鋒
+        if (n2 < smooth(20.5, 23.8, h) * 0.9) v = 0;
+        const k = v <= 0.05 ? -1 : Math.min(5, Math.floor((v - 0.12) / 0.14));
+        // v7：起筆不對稱：筆鋒從左上切入，下緣鼓、上緣斜
+        const hb = Math.exp(-((h - 0.35) ** 2) / 0.1), asym = o > 0 ? 1 + 0.22 * hb : 1 - 0.18 * hb - 0.1 * smooth(0.6, 0, h);
+        const y = cy + wave(h) + o * HH * p * asym + lane * HH + hb * HH * 0.08;
+        if (k >= 0) { if (k !== pen) buckets[k].moveTo(x, y); else buckets[k].lineTo(x, y); buckets[k].lineTo(x + 1.6, y); }
+        pen = k;
+      }
+    }
+    ctx.lineCap = 'butt'; ctx.lineWidth = HH * 2 / NB * 1.25;
+    buckets.forEach((pth, k) => { ctx.strokeStyle = `rgba(${inkS},${AL[k]})`; ctx.stroke(pth); });
+
+    // 步行：每 300 步一道白刻痕，刻進筆畫裡
+    const nTick = Math.round(STEPS / 300);
+    ctx.strokeStyle = bg; ctx.lineCap = 'round';
+    let made = 0;
+    for (const [wh, share] of WALKS) {
+      const n = wh === WALKS[WALKS.length - 1][0] ? nTick - made : Math.round(nTick * share);
+      for (let i = 0; i < n; i++) {
+        // v2：改成筆畫下緣的缺口（白色楔形從下緣咬進去）
+        // v3：順著筆勢的細長白裂口，落在筆畫下半部
+        const h = wh + i * 0.19 + (R() - 0.5) * 0.06, x = hx(h), p = press(h), o = (R() - 0.5) * 1.2, L2 = 16 + R() * 14;
+        const yA = cy + wave(h) + o * HH * p, yB = cy + wave(xh(x + L2)) + o * HH * press(xh(x + L2));
+        ctx.lineWidth = 2.2 + R() * 1; ctx.beginPath(); ctx.moveTo(x, yA); ctx.lineTo(x + L2, yB); ctx.stroke();
+      }
+      made += n;
+    }
+    // 底下一排很淡的時刻：0、6、12、18、24
+    ctx.fillStyle = `rgba(${inkS},0.4)`; ctx.font = '10px Consolas, monospace'; ctx.textAlign = 'center';
+    for (const h of [0, 6, 12, 18, 24]) ctx.fillText(String(h).padStart(2, '0'), hx(h), cy + HH * 2.3);
+    ctx.fillStyle = `rgba(${inkS},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    hud();
+  }
+
+  function hud() {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">一畫</span>
+<span class="dim">ONE STROKE · ONE DAY</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">一天是一筆，從左寫到右
+睡著是濃墨，在路上是飛白</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${SLEEP}</span> <span class="dim">小時睡眠</span>   <span class="big">${TRAVEL}</span> <span class="dim">小時行程</span>   <span class="big">${STEPS.toLocaleString()}</span> <span class="dim">步</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬讀值</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup();
+  if (EINK && innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200);
+  draw();
+  if (!EINK) { let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(); }, 200); }); }
+})();
+</script>
+</body>
+</html>

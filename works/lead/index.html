@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>兩塊鉛｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：室外溫度和樹莓派核心溫度是兩塊立著的鉛字，高度是溫度，頂面刻著反寫的數字。用銅版式排線畫出鉛塊的體積。白底電子紙版與暗底網頁版。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 模擬讀值（GPT repo rounds/04-saddle 用的兩個數），不是即時資料 -->
+<!-- 模擬讀值（GPT repo rounds/24-contact-heat 用的兩個數），不是即時資料 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const $ = id => document.getElementById(id);
+  const num = (k, d) => (Q.get(k) && isFinite(+Q.get(k))) ? +Q.get(k) : d;
+  const CORE = num('core', 53), OUT = num('out', 22);
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const TOP = 62, FB = 90;
+  let W, H, FH, DPR = 1;
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    DPR = EINK ? 2 : Math.min(2, devicePixelRatio || 1);
+    cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  // 在多邊形裡畫平行排線（角度 ang、間距 sp、線寬 lw），用 clip 裁切
+  function hatch(poly, ang, sp, lw, ink) {
+    ctx.save(); ctx.beginPath(); poly.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.clip();
+    const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2, R = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    ctx.strokeStyle = ink; ctx.lineWidth = lw; ctx.beginPath();
+    for (let o = -R; o <= R; o += sp) { ctx.moveTo(cx - ca * R - sa * o, cy - sa * R + ca * o); ctx.lineTo(cx + ca * R - sa * o, cy + sa * R + ca * o); }
+    ctx.stroke(); ctx.restore();
+  }
+  const path = (poly, close = true) => { ctx.beginPath(); poly.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); if (close) ctx.closePath(); };
+
+  // v2：真 3D。每塊鉛＝長方體，繞垂直軸轉 rot，低視角透視；看得到的面依光（左上前方）決定排線疏密
+  const CAM = { y: -9.5, z: -8, f: 1 };   // v3：俯角加大   // 相機比高的那塊略高，才看得到頂面的字   // 世界單位：地面 y=0，往上是負；相機在前方偏低
+  function proj(p, S, ox, oy) { const z = p[2] - CAM.z; return [ox + S * p[0] / z * 9, oy + S * (p[1] - CAM.y) / z * 9]; }
+  function sort(cx, cz, rot, w, d, h, label, S, ox, oy, inkS) {
+    const c = Math.cos(rot), s = Math.sin(rot), L = [-0.55, -0.75, -0.4], Ln = Math.hypot(...L);
+    const P = (x, y, z) => { const X = x * c - z * s, Z = x * s + z * c; return [cx + X, y, cz + Z]; };
+    const V = [P(-w / 2, 0, -d / 2), P(w / 2, 0, -d / 2), P(w / 2, 0, d / 2), P(-w / 2, 0, d / 2), P(-w / 2, -h, -d / 2), P(w / 2, -h, -d / 2), P(w / 2, -h, d / 2), P(-w / 2, -h, d / 2)];
+    const F = [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]];
+    // 影子：底面往右後方拉長
+    const sh = [0, 1, 2, 3].map(i => proj([V[i][0] + h * 0.9, 0, V[i][2] + h * 0.5], S, ox, oy)).concat([3, 2, 1, 0].map(i => proj(V[i], S, ox, oy)));
+    hatch(sh, 0.04, 3, 0.85, `rgba(${inkS},0.7)`);   // v3：影子加深
+    const vis = [];
+    for (const f of F) {
+      const a = V[f[0]], b = V[f[1]], d2 = V[f[3]], u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d2[0] - a[0], d2[1] - a[1], d2[2] - a[2]];
+      let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const nn = Math.hypot(...n); n = n.map(q => q / nn);
+      const cen = f.reduce((m, i) => m.map((q, k) => q + V[i][k] / 4), [0, 0, 0]), toCam = [-cen[0], CAM.y - cen[1], CAM.z - cen[2]];
+      if (n[0] * toCam[0] + n[1] * toCam[1] + n[2] * toCam[2] <= 0) continue;
+      const lit = clamp((n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) / Ln, 0, 1);
+      vis.push({ f, n, lit, poly: f.map(i => proj(V[i], S, ox, oy)) });
+    }
+    for (const { f, lit, poly } of vis) {
+      const top = f[0] === 4, shade = 1 - lit;
+      path(poly); ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fill();   // v5 的修正：先填底色遮住後面的影子
+      if (!top) {
+        const e = poly[1], o0 = poly[0], ang = Math.atan2(poly[3][1] - o0[1], poly[3][0] - o0[0]);   // 排線順著面的直立方向
+        if (shade > 0.6) { path(poly); ctx.fillStyle = `rgba(${inkS},0.95)`; ctx.fill(); }   // v3：背光面實黑，做出金屬份量
+        else hatch(poly, ang, 7.5 - 4.5 * shade, 0.45 + 0.7 * shade, `rgba(${inkS},0.9)`);
+        if (shade > 0.55) hatch(poly, ang + 0.9, 5.2, 0.5, `rgba(${inkS},0.7)`);
+        // 刻痕（nick）：直立面下方兩道
+        ctx.strokeStyle = `rgba(${inkS},0.9)`; ctx.lineWidth = 0.9;
+        for (const k of [0.13, 0.17]) { const A = poly[0], B = poly[1], C = poly[2], Dp = poly[3]; ctx.beginPath(); ctx.moveTo(A[0] + (Dp[0] - A[0]) * k, A[1] + (Dp[1] - A[1]) * k); ctx.lineTo(B[0] + (C[0] - B[0]) * k, B[1] + (C[1] - B[1]) * k); ctx.stroke(); }
+      } else {
+        // 頂面：左右鏡像的凸字，字肩一圈細線（用三個角做仿射變換）
+        const [A, B, , Dp] = poly; ctx.save(); path(poly); ctx.clip();
+        ctx.transform((B[0] - A[0]), (B[1] - A[1]), (Dp[0] - A[0]), (Dp[1] - A[1]), A[0], A[1]);
+        ctx.translate(0.5, 0.5); ctx.scale(-1, -1);   // 頂面 v 軸朝畫面上方，y 也要翻，才是只左右鏡像
+        ctx.font = `700 0.62px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = `rgba(${inkS},0.35)`; for (let k = 1; k <= 3; k++) ctx.fillText(label, -0.012 * k, -0.012 * k);   // v3：凸字的斜肩（往鏡像後的右下錯開）
+        ctx.fillStyle = `rgba(${inkS},0.92)`; ctx.fillText(label, 0, 0);
+        ctx.restore();
+      }
+    }
+    ctx.strokeStyle = `rgba(${inkS},1)`; ctx.lineWidth = 1.3; ctx.lineJoin = 'round';
+    for (const { poly } of vis) { path(poly); ctx.stroke(); }
+  }
+
+  function draw() {
+    const ink = EINK ? [0, 0, 0] : [222, 234, 230], inkS = ink.join(',');
+    ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fillRect(0, 0, W, H);
+    const hu = t => 0.25 + clamp(t, 0, 80) * 0.075;
+    // 後面那塊（核心）偏右後、轉 -0.5；前面那塊（室外）偏左前、轉 0.35
+    const A = { cx: 0.9, cz: 1.6, rot: -0.5, h: hu(CORE), lab: String(Math.round(CORE)) }, B = { cx: -1.0, cz: -0.4, rot: 0.35, h: hu(OUT), lab: String(Math.round(OUT)) };
+    // 自動縮放：以「80°C 也放得下」的高度和影子算外框，塞進畫面中間（換值時大小不跳）
+    const pts = []; for (const b of [A, B]) for (const [x, z] of [[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]]) for (const y of [0, -hu(80)]) { pts.push(proj([b.cx + x, y, b.cz + z], 1, 0, 0)); pts.push(proj([b.cx + x + b.h * 0.9, 0, b.cz + z + b.h * 0.5], 1, 0, 0)); }
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), bw = Math.max(...xs) - Math.min(...xs), bh = Math.max(...ys) - Math.min(...ys);
+    const S = Math.min(W * 0.85 / bw, FH * 0.92 / bh), ox = W / 2 - S * (Math.max(...xs) + Math.min(...xs)) / 2, oy = TOP + FH / 2 - S * (Math.max(...ys) + Math.min(...ys)) / 2;
+    for (const b of [A, B]) sort(b.cx, b.cz, b.rot, 1.15, 1.0, b.h, b.lab, S, ox, oy, inkS);
+    ctx.fillStyle = `rgba(${inkS},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    hud();
+  }
+
+  function hud() {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">兩塊鉛</span>
+<span class="dim">TWO SORTS · TWO TEMPERATURES</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">鉛字的高度是溫度
+頂面刻著反字</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${OUT}</span> °C <span class="dim">室外</span>   <span class="big">${CORE}</span> °C <span class="dim">Pi 核心</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬讀值</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup();
+  if (EINK && innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200);
+  draw();
+  if (!EINK) { let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(); }, 200); }); }
+})();
+</script>
+</body>
+</html>

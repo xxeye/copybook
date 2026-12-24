@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一週的沉積切面｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：一週七天沉積成一根岩芯。每天一層，由下（最早）往上（最近）堆積；層厚照當天步數，層裡的顆粒數照郵件量，每層底部顆粒粗、往上漸細（粒級層理），顆粒大小隨睡眠。白底電子紙版與暗底網頁版，網頁版看得到一層層落下堆積。像地質岩芯、沉積岩切片。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 合成資料（取自 GPT repo rounds/21-sediment/fixture.json），不是即時資料 -->
+<script type="application/json" id="data">{"days":[
+  {"date":"12/02","sleep":6.1,"steps":5900,"mail":34},
+  {"date":"12/03","sleep":7.5,"steps":7940,"mail":46},
+  {"date":"12/04","sleep":6.8,"steps":4200,"mail":29},
+  {"date":"12/05","sleep":8.4,"steps":9420,"mail":18},
+  {"date":"12/06","sleep":8.1,"steps":7100,"mail":21},
+  {"date":"12/07","sleep":6.5,"steps":5300,"mail":52},
+  {"date":"12/08","sleep":7.2,"steps":3840,"mail":42}]}</script>
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const $ = id => document.getElementById(id);
+  const DAYS = JSON.parse($('data').textContent).days;
+  // ?steps=a,b,…&mail=…&sleep=…（七個數，舊到新）可換值測
+  for (const k of ['steps', 'mail', 'sleep']) if (Q.get(k)) Q.get(k).split(',').slice(0, 7).forEach((v, i) => { if (DAYS[i] && isFinite(+v)) DAYS[i][k] = +v; });
+  const TOTAL = DAYS.reduce((s, d) => s + d.steps, 0), MAILS = DAYS.reduce((s, d) => s + d.mail, 0);
+
+  let seed = 20261202;
+  const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  // 一維平滑雜訊：層界與岩芯邊緣的起伏
+  const NOISE = Array.from({ length: 64 }, rnd);
+  const noise = x => { const i = Math.floor(x), f = x - i, a = NOISE[((i % 64) + 64) % 64], b = NOISE[(((i + 1) % 64) + 64) % 64]; return a + (b - a) * f * f * (3 - 2 * f); };
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const TOP = 62, FB = 90;
+  let W, H, FH, X0, X1, Y0, Y1, BND = [], GR = [], MX = [], HW = [], SH = [];
+  // s：0 左側、1 右側；兩側各有自己的侵蝕量，不對稱（v3）
+  let AS = [];
+  const hwAt = (i, y, s = 0) => HW[i] * AS[i][s] * (1 + 0.16 * (noise(y / 11 + i * 9 + s * 31) - 0.5) + 0.06 * (noise(y / 3 + i * 4 + s * 17) - 0.5));
+  const xIn = (i, y, u) => u < 0 ? W / 2 + u * hwAt(i, y, 0) : W / 2 + u * hwAt(i, y, 1);   // u∈[-1,1]
+
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    const dpr = EINK ? 2 : (devicePixelRatio || 1);
+    cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const CW = Math.min(470, W * 0.4);
+    X0 = W / 2 - CW / 2; X1 = W / 2 + CW / 2; Y1 = TOP + FH - 26; Y0 = TOP + 34;
+    // 層界：由下往上累加步數；每條界線帶一點起伏，越上面越平（壓得越少）
+    seed = 20261202;
+    BND = [Y1]; let acc = 0;
+    DAYS.forEach((d, i) => { acc += d.steps; BND.push(Y1 - (Y1 - Y0) * acc / TOTAL); });
+    const wav = i => x => (noise(x / 38 + i * 7.3) - 0.5) * 9 * (1 - i / 9);
+    BND = BND.map((y, i) => ({ y, f: i === 0 || i === 7 ? () => 0 : wav(i) }));
+    // 顆粒：每封信 6 粒；同一層內越靠底越粗（粒級層理），睡得越久顆粒越大
+    // v2：不畫外框，改成露頭剖面。每層的半寬照睡眠（睡得多的層較硬、凸出），側邊隨高度侵蝕起伏
+    HW = DAYS.map(d => (X1 - X0) / 2 * clamp(0.62 + (d.sleep - 6) * 0.17, 0.5, 1.05));
+    AS = DAYS.map(() => [0.82 + 0.36 * rnd(), 0.82 + 0.36 * rnd()]);
+    GR = []; MX = []; SH = [];
+    DAYS.forEach((d, i) => {
+      const n = d.mail * 6, rmax = 1.2 + (d.sleep - 5) * 0.75;
+      // 基質：郵件越多，細粉越密，整層越灰；面積越大給越多點，密度只看郵件（v3 加密）
+      // v4：細粉只鋪在每層上半段（粒級層理的細端），越往上越密；下半段只留粗顆粒，灰階有節奏不均勻
+      const area = (BND[i].y - BND[i + 1].y) * HW[i] * 2, cnt = Math.round(area * (0.05 + d.mail * 0.004));
+      for (let k = 0; k < cnt; k++) {
+        const h = 0.42 + 0.58 * Math.sqrt(rnd()), yb0 = BND[i].y, yt0 = BND[i + 1].y, y = yb0 - h * (yb0 - yt0);
+        MX.push({ i, x: xIn(i, y, rnd() * 2 - 1), y });
+      }
+      // v5：下半段補極稀的細粉，側緣才不會斷；層頂緣（最細的泥）加一排深點，層界銳利
+      for (let k = 0; k < cnt * 0.2; k++) { const y = BND[i].y - rnd() * 0.42 * (BND[i].y - BND[i + 1].y); MX.push({ i, x: xIn(i, y, rnd() * 2 - 1), y }); }
+      for (let k = 0; k < cnt * 0.12; k++) { const y = BND[i + 1].y + Math.pow(rnd(), 2) * 0.07 * (BND[i].y - BND[i + 1].y); MX.push({ i, x: xIn(i, y, rnd() * 2 - 1), y, dk: 1 }); }
+      // 凸出的部分底下：比下一層寬的地方，層底一條暗影，看得出這層是懸出來的
+      if (i > 0) for (let s = 0; s < 2; s++) {
+        const yb = BND[i].y, over = hwAt(i, yb, s) - hwAt(i - 1, yb, s);
+        if (over < 4) continue;
+        // v4：暗影改成順著層底曲線的短斜排線（存進 SH，畫時用線）
+        for (let u = hwAt(i - 1, yb, s) + 2; u < hwAt(i, yb, s) - 2; u += 3.2) { const x = s ? W / 2 + u : W / 2 - u; SH.push({ i, x, y: yb + BND[i].f(x) - 1, l: 4 + 4 * rnd() }); }
+      }
+      for (let k = 0; k < n; k++) {
+        const h = Math.pow(rnd(), 1.6), y0 = BND[i].y - h * (BND[i].y - BND[i + 1].y);
+        const x = xIn(i, y0, (rnd() * 2 - 1) * 0.96);   // h 0＝層底
+        const yb = BND[i].y + BND[i].f(x), yt = BND[i + 1].y + BND[i + 1].f(x);
+        const y = yb - 2 - h * (yb - yt - 4), r = Math.max(0.5, rmax * (1 - h * 0.85) * (0.6 + 0.4 * rnd()));
+        GR.push({ i, x, y, r, a: rnd() * Math.PI, e: 0.6 + 0.4 * rnd() });
+      }
+    });
+  }
+
+  function draw(shown) {   // shown：網頁版已經堆到第幾層（可帶小數）
+    ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fillRect(0, 0, W, H);
+    const ink = EINK ? '0,0,0' : '222,234,230';
+    ctx.fillStyle = `rgba(${ink},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    const L = Math.floor(shown), part = shown - L;
+    const topY = x => { const b = BND[Math.min(7, L)], c = BND[Math.min(7, L + 1)]; const yb = b.y + b.f(x); return L >= 7 ? yb : yb + (c.y + c.f(x) - yb) * part; };
+    // 整根岩芯微微傾斜，像擺在桌上的一件實物（v1 自評：方框加日期太像示意圖）
+    ctx.save(); ctx.translate(W / 2, (Y0 + Y1) / 2); ctx.rotate(-0.035); ctx.translate(-W / 2, -(Y0 + Y1) / 2);
+    // 沒有外框：輪廓由基質細粉自己圍出來
+    ctx.fillStyle = `rgba(${ink},0.42)`;
+    for (const m of MX) { if (m.i > L || (m.i === L && m.y < topY(m.x))) continue; ctx.fillStyle = `rgba(${ink},${m.dk ? 0.8 : 0.42})`; ctx.fillRect(m.x - 0.45, m.y - 0.45, 0.9, 0.9); }
+    ctx.strokeStyle = `rgba(${ink},0.7)`; ctx.lineWidth = 0.8; ctx.beginPath();
+    for (const s of SH) { if (s.i > L) continue; ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - s.l * 0.45, s.y - s.l); }
+    ctx.stroke();
+    // 不畫層界實線，換層只靠顆粒粗細跳變看出；每層上半段的細泥畫幾道淡紋層
+    for (let i = 0; i < Math.min(7, L + 1); i++) {
+      for (const h of [0.55, 0.7, 0.84]) {
+        ctx.beginPath(); let on = false;
+        const ym = BND[i].y - h * (BND[i].y - BND[i + 1].y);
+        for (let x = W / 2 - hwAt(i, ym, 0) + 2; x <= W / 2 + hwAt(i, ym, 1) - 2; x += 3) {
+          const yb = BND[i].y + BND[i].f(x), yt = BND[i + 1].y + BND[i + 1].f(x), y = yb - h * (yb - yt) + (noise(x / 14 + i * 5 + h * 30) - 0.5) * 2;
+          if (y < topY(x) || noise(x / 22 + h * 50 + i) < 0.3) { on = false; continue; }   // 紋層斷斷續續
+          on ? ctx.lineTo(x, y) : ctx.moveTo(x, y); on = true;
+        }
+        ctx.strokeStyle = `rgba(${ink},0.32)`; ctx.lineWidth = 0.7; ctx.stroke();
+      }
+    }
+    // 顆粒
+    ctx.fillStyle = `rgba(${ink},0.85)`;
+    for (const g of GR) {
+      if (g.i > L || (g.i === L && g.y < topY(g.x))) continue;
+      ctx.beginPath(); ctx.ellipse(g.x, g.y, g.r, g.r * g.e, g.a, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+    // 左側日期刻度
+    ctx.font = '11px Consolas, monospace'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillStyle = `rgba(${ink},0.55)`;
+    DAYS.forEach((d, i) => { if (i > L) return; const y = (BND[i].y + BND[i + 1].y) / 2; const lx = W / 2 - (X1 - X0) * 0.66 - 30; ctx.fillText(d.date, lx - 6, y); ctx.fillRect(lx, y, 6, 1); });
+    ctx.textAlign = 'left';
+    hud();
+  }
+
+  function hud() {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">一週的沉積切面</span>\n<span class="dim">SEVEN DAYS · ONE CORE</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">THICKNESS = STEPS\nGRAINS = MAIL × 6 · SIZE = SLEEP</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${TOTAL}</span> 步 <span class="dim">七日</span>   <span class="big">${MAILS}</span> 封信`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬 ${DAYS[0].date}–${DAYS[6].date}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup();
+  if (EINK) { if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200); draw(7); }
+  else {
+    // 網頁版：一天一層落下堆積，每層 1.2 秒
+    const t0 = performance.now();
+    const tick = now => { const s = Math.min(7, (now - t0) / 1200); draw(s); if (s < 7) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(7); }, 200); });
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>墨場・重做｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術展廳：二十五件把個人裝置資料（風扇、溫度、待辦、記憶體、磁碟、電壓、睡眠、錯誤紀錄）畫成演算法藝術的作品，每件有深色網頁版和白底電子紙版。首頁是作品格，點進去可切換版本、換資料值、看做法說明。像數位藝術展、資料美學作品集。">
+<link rel="stylesheet" href="shell.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="top" aria-label="展廳">
+    <a class="mark" href="index.html">墨場・重做</a>
+    <span id="nav"></span>
+  </nav>
+  <h1>墨場・重做</h1>
+  <p class="sub">二十五件電子紙資料藝術 · 縮圖是電子書版 · <a href="show.html">全螢幕展演 ↗</a></p>
+  <div class="grid" id="grid"></div>
+  <footer><span>題目取自 GPT 的 E-ink Data Art，作品內容重做</span><span>資料是模擬快照</span></footer>
+</div>
+<script src="works.js"></script>
+<script>
+{
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  document.getElementById('nav').outerHTML = WORKS.map((w) => `<a class="w" href="work.html#${w.id}">${esc(w.title)}</a>`).join('');
+  document.getElementById('grid').innerHTML = WORKS.map((w) => `
+    <a class="card" href="work.html#${w.id}">
+      <div class="frame" data-src="../works/${w.id}/index.html?mode=eink" data-title="${esc(w.title)} 電子書版縮圖"></div>
+      <h2>${esc(w.title)}</h2><p>${esc(w.line)}</p>
+    </a>`).join('');
+  // 縮圖：捲到才算，一次只算一件；算完把畫面存成小圖、關掉 iframe，不讓 25 件同時在跑
+  const queue = []; let busy = false;
+  const next = () => {
+    if (busy || !queue.length) return;
+    busy = true;
+    const box = queue.shift(), f = document.createElement('iframe');
+    f.src = box.dataset.src; f.title = box.dataset.title; f.tabIndex = -1; f.scrolling = 'no';
+    const done = () => { busy = false; next(); };
+    f.addEventListener('load', () => {
+      try { f.contentDocument.documentElement.style.overflow = 'hidden'; f.contentDocument.body.style.overflow = 'hidden'; } catch (e) {}
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        try {
+          const src = f.contentDocument.getElementById('c'), t = document.createElement('canvas');
+          t.width = 600; t.height = 380; t.getContext('2d').drawImage(src, 0, 0, 600, 380);
+          const img = new Image(); img.alt = box.dataset.title; img.src = t.toDataURL('image/jpeg', 0.86);
+          img.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block';
+          box.replaceChildren(img);
+        } catch (e) {} // 取不到畫布就留著 iframe
+        done();
+      }));
+    });
+    setTimeout(() => { if (busy && f.isConnected) done(); }, 4000);
+    box.appendChild(f);
+  };
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); queue.push(e.target); next(); } }), { rootMargin: '200px' });
+  document.querySelectorAll('.card .frame').forEach((b) => io.observe(b));
+}
+</script>
+</body>
+</html>

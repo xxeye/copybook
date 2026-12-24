@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>相消｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：待辦和提醒各是一層細胞自動機，從上往下長成三角紋，一深一淡；兩層碰到的格互相抵銷、不上墨。白底電子紙版與暗底網頁版。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 模擬讀值（GPT repo rounds/17-cancel 的合成資料：28 件待辦、2 則提醒），不是即時資料 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const $ = id => document.getElementById(id);
+  const num = (k, d) => (Q.get(k) && isFinite(+Q.get(k))) ? +Q.get(k) : d;
+  const TODO = Math.round(clamp(num('todo', 28), 0, 120)), REMIND = Math.round(clamp(num('remind', 2), 0, 40));
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const TOP = 62, FB = 90;
+  let W, H, FH, DPR = 1;
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    DPR = EINK ? 2 : Math.min(2, devicePixelRatio || 1);
+    cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  function draw() {
+    const ink = EINK ? [0, 0, 0] : [222, 234, 230], inkS = ink.join(','), bg = EINK ? '#fff' : '#050607';
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    // v2：兩個從頂點長出的大三角（規則 90），待辦一個深、提醒一個淡；高度跟著件數
+    // v3：格子細一點（96 列），高度＝件數開根號，28 和 2 差得出來
+    // v5：放大，大三角的底邊超出畫面，頂點偏左上；看起來是一片場，不是一張圖解
+    // v6：加密到 128 列，放大幅度收小（只有底邊和左下出框）
+    const NR = 128;
+    const CS = Math.max(2.5, FH * 1.2 / NR);
+    const NC = 2 * NR + 3;
+    const cA0 = Math.round(NC / 4) * 2;
+    // v7：頂點置中，左右對稱出框
+    const ox = W * 0.5 - (cA0 + 0.5) * CS, oy = TOP + 16;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, TOP, W, FH); ctx.clip();
+    const hA = clamp(Math.round(NR * Math.sqrt(TODO / 30)), 1, NR), hB = clamp(Math.round(NR * Math.sqrt(REMIND / 30)), 1, NR);
+    // 提醒的小三角整個長在待辦大三角裡面（相消的內側）
+    // v4：提醒的頂點對齊大三角右邊一個子三角的頂點（第 2^k 列），兩層格子重合，整塊相消成空框
+    // v5：提醒錯開兩格，只有一部分重合：同一塊裡同時看得到淡格和空框
+    // v6：幾則提醒就幾個淡三角，各從一個子三角的頂點（第 16、32、48… 列，左右輪流）錯開兩格長到底
+    const cA = cA0;
+    // v8：沒有待辦時提醒照樣長到底
+    const hEnd = TODO ? hA : NR;
+    const seedsB = [];
+    for (let i = 0; i < Math.min(REMIND, 12); i++) {
+      const r = 16 * (Math.floor(i / 2) + (i % 2 ? 1 : 2)), side = i % 2 ? -1 : 1;
+      if (r < hEnd) seedsB.push([r, cA + side * r + 2]);
+    }
+    let a = new Uint8Array(NC), b = new Uint8Array(NC), gone = 0;
+    if (TODO) a[cA] = 1;
+    const fill = (c, r, al) => { ctx.fillStyle = `rgba(${inkS},${al})`; ctx.fillRect(ox + c * CS + 0.6, oy + r * CS + 0.6, CS - 1.2, CS - 1.2); };
+    for (let r = 0; r < NR; r++) {
+      for (const [sr, sc] of seedsB) if (r === sr) b[sc] ^= 1;
+      if (r >= hEnd) { a.fill(0); b.fill(0); }
+      // v8：最下面四分之一漸淡收掉，不被底線切斷
+      const fy = clamp((H - FB - (oy + r * CS)) / (FH * 0.28), 0, 1);
+      if (fy <= 0) break;
+      ctx.globalAlpha = fy;
+      for (let c = 0; c < NC; c++) {
+        if (a[c] && b[c]) {
+          // 相消：兩層都不上墨，只留一個極細的空框
+          // v7：空框加粗加深，和淡格分得開
+          gone++; ctx.strokeStyle = `rgba(${inkS},1)`; ctx.lineWidth = 1.2;
+          // v9：空框放大到整格
+          ctx.strokeRect(ox + c * CS + 0.6, oy + r * CS + 0.6, CS - 1.2, CS - 1.2);
+          continue;
+        }
+        if (a[c]) fill(c, r, 0.92);
+        // v9：漸淡區裡淡格淡得比黑格快，兩種灰不混
+        else if (b[c]) fill(c, r, 0.2 * fy);
+      }
+      // 規則 90：下一格＝左右兩格不同；相遇抵銷的格在兩層都清掉（真的不取墨）
+      const na = new Uint8Array(NC), nb = new Uint8Array(NC);
+      for (let c = 0; c < NC; c++) {
+        const al = c ? a[c - 1] : 0, ar = c < NC - 1 ? a[c + 1] : 0, bl = c ? b[c - 1] : 0, br = c < NC - 1 ? b[c + 1] : 0;
+        na[c] = al ^ ar; nb[c] = bl ^ br;
+      }
+      a = na; b = nb;
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+    ctx.fillStyle = `rgba(${inkS},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    hud(gone);
+  }
+
+  function hud(gone) {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">相消</span>
+<span class="dim">CANCELLATION</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">待辦是深的一層，提醒是淡的一層
+兩層碰到的格互相抵銷，不上墨</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${TODO}</span> <span class="dim">件待辦</span>   <span class="big">${REMIND}</span> <span class="dim">則提醒</span>   <span class="big">${gone}</span> <span class="dim">格相消</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬讀值</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup();
+  if (EINK && innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200);
+  draw();
+  if (!EINK) { let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(); }, 200); }); }
+})();
+</script>
+</body>
+</html>

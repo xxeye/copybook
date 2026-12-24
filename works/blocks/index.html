@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>街廓｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：一封郵件佔一塊街廓，填成黑塊；沒讀的那幾塊滑出原地、借到街上。白底電子紙版與暗底網頁版。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 模擬讀值（GPT repo rounds/19-borrowed-blocks 的合成資料：42 封郵件、17 封未讀、28 件待辦），不是即時資料 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const $ = id => document.getElementById(id);
+  const num = (k, d) => (Q.get(k) && isFinite(+Q.get(k))) ? +Q.get(k) : d;
+  const MAIL = Math.round(clamp(num('mail', 42), 0, 200));
+  const UNREAD = Math.round(clamp(num('unread', 17), 0, MAIL));
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const TOP = 62, FB = 90;
+  let W, H, FH, DPR = 1;
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    DPR = EINK ? 2 : Math.min(2, devicePixelRatio || 1);
+    cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  // 凸多邊形被半平面 (p-m)·n <= 0 切
+  function cut(poly, mx, my, nx, ny) {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const [ax, ay] = poly[i], [bx, by] = poly[(i + 1) % poly.length];
+      const da = (ax - mx) * nx + (ay - my) * ny, db = (bx - mx) * nx + (by - my) * ny;
+      if (da <= 0) out.push([ax, ay]);
+      if ((da < 0) !== (db < 0)) { const t = da / (da - db); out.push([ax + (bx - ax) * t, ay + (by - ay) * t]); }
+    }
+    return out;
+  }
+  // 往內縮 g：每條邊往內推（凸多邊形）
+  function shrink(poly, g) {
+    let p = poly;
+    for (let i = 0; i < poly.length && p.length > 2; i++) {
+      const [ax, ay] = poly[i], [bx, by] = poly[(i + 1) % poly.length];
+      let nx = by - ay, ny = -(bx - ax); const L = Math.hypot(nx, ny) || 1; nx /= L; ny /= L;
+      // 法向量朝外：用重心判斷
+      const cx = poly.reduce((s, q) => s + q[0], 0) / poly.length, cy = poly.reduce((s, q) => s + q[1], 0) / poly.length;
+      if ((cx - ax) * nx + (cy - ay) * ny > 0) { nx = -nx; ny = -ny; }
+      p = cut(p, ax - nx * g, ay - ny * g, nx, ny);
+    }
+    return p;
+  }
+  const path = (p, dx = 0, dy = 0) => { ctx.beginPath(); p.forEach(([x, y], i) => i ? ctx.lineTo(x + dx, y + dy) : ctx.moveTo(x + dx, y + dy)); ctx.closePath(); };
+
+  function draw() {
+    const ink = EINK ? [0, 0, 0] : [222, 234, 230], inkS = ink.join(','), bg = EINK ? '#fff' : '#050607';
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    const R = rng(1919);
+    const X0 = W * 0.06, X1 = W * 0.94, Y0 = TOP + FH * 0.07, Y1 = TOP + FH * 0.93;
+    // 抖動格點當地塊中心，約 300 塊
+    const cols = 24, rows = 13, sx = (X1 - X0) / cols, sy = (Y1 - Y0) / rows, P = [];
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) P.push([X0 + (i + 0.5 + (R() - 0.5) * 0.8) * sx, Y0 + (j + 0.5 + (R() - 0.5) * 0.8) * sy]);
+    const TODO = Math.round(clamp(num('todo', 28), 0, 120)), HW = sx * (0.12 + TODO / 110);
+    // 主街：[過哪一點 x, y, 單位法向量 nx, ny]
+    const st = (x, y, ang) => [x, y, -Math.sin(ang), Math.cos(ang)];
+    const ST = [st(X0 + (X1 - X0) * 0.38, (Y0 + Y1) / 2, 1.05), st(X0 + (X1 - X0) * 0.62, (Y0 + Y1) / 2, -0.32)];
+    const dSt = p => Math.min(...ST.map(([ax, ay, nx, ny]) => Math.abs((p[0] - ax) * nx + (p[1] - ay) * ny)));
+    // v4：靠主街的地塊加密（街邊小塊、遠處大塊）
+    for (let t = 0; t < 900 && P.length < cols * rows + 110; t++) {
+      const q = [X0 + R() * (X1 - X0), Y0 + R() * (Y1 - Y0)];
+      if (dSt(q) > sx * 1.8 || dSt(q) < HW) continue;
+      if (P.some(p => Math.hypot(p[0] - q[0], p[1] - q[1]) < sx * 0.5)) continue;
+      P.push(q);
+    }
+    const cells = P.map(([px, py], k) => {
+      let poly = [[X0, Y0], [X1, Y0], [X1, Y1], [X0, Y1]];
+      for (let m = 0; m < P.length && poly.length > 2; m++) {
+        if (m === k) continue;
+        const [qx, qy] = P[m]; if (Math.abs(qx - px) > sx * 3 || Math.abs(qy - py) > sy * 3) continue;
+        poly = cut(poly, (px + qx) / 2, (py + qy) / 2, qx - px, qy - py);
+      }
+      // v2：兩條斜向主街，寬度跟著待辦；地塊被主街兩側的線切齊
+      // v3：被主街切掉超過六成的地塊不要（消掉碎角）
+      const area = q => Math.abs(q.reduce((s, [x, y], i) => { const [u, v] = q[(i + 1) % q.length]; return s + x * v - u * y; }, 0)) / 2;
+      const a0 = area(poly);
+      for (const [ax, ay, nx, ny] of ST) {
+        const s = (px - ax) * nx + (py - ay) * ny, sg = s >= 0 ? 1 : -1;
+        poly = cut(poly, ax + nx * sg * HW, ay + ny * sg * HW, -nx * sg, -ny * sg);
+        if (poly.length < 3) break;
+      }
+      const ok = poly.length > 2 && area(poly) > a0 * 0.4;
+      const p2 = ok ? poly : []; p2.whole = ok && area(poly) > a0 * 0.75; return p2;
+    });
+    // 淡出係數：上下 2 格、左右 3 格
+    const fade = k => clamp(Math.min((P[k][0] - X0) / (sx * 3), (X1 - P[k][0]) / (sx * 3), (P[k][1] - Y0) / (sy * 2), (Y1 - P[k][1]) / (sy * 2)), 0, 1);
+    // v2：郵件落在離主街最近的塊（沿街排開），近的先
+    // v4：只用完整的地塊（沒被主街切掉四分之一以上），而且不在淡出區
+    const order = P.map((p, k) => [dSt(p) + R() * sy * 1.2, k]).filter(([, k]) => cells[k].whole && fade(k) > 0.85).sort((a, b) => a[0] - b[0]).map(a => a[1]);
+    const mail = new Set(order.slice(0, MAIL)), unread = new Set(order.slice(0, MAIL).filter((_, i) => i % Math.max(1, Math.round(MAIL / Math.max(1, UNREAD))) === 0).slice(0, UNREAD));
+    const G = 3.2;
+    // 底：每塊地的細輪廓
+    // v2：外圈地塊淡出，不畫硬框
+    ctx.lineWidth = 0.7;
+    cells.forEach((p, k) => {
+      const s = shrink(p, G); if (s.length < 3) return;
+      ctx.strokeStyle = `rgba(${inkS},${0.3 * fade(k)})`; path(s); ctx.stroke();
+    });
+    // 郵件：已讀的塊填黑；未讀的塊滑出原地（借到街上），原地留空輪廓
+    ctx.fillStyle = `rgba(${inkS},0.92)`;
+    for (const k of mail) {
+      const s = shrink(cells[k], G); if (s.length < 3) continue;
+      if (!unread.has(k)) { path(s); ctx.fill(); continue; }
+      // v2：未讀一律往最近的主街滑（借到街上）
+      const [ax, ay, nx, ny] = ST.reduce((b, l) => Math.abs((P[k][0] - l[0]) * l[2] + (P[k][1] - l[1]) * l[3]) < Math.abs((P[k][0] - b[0]) * b[2] + (P[k][1] - b[1]) * b[3]) ? l : b);
+      const sg = (P[k][0] - ax) * nx + (P[k][1] - ay) * ny >= 0 ? -1 : 1, d = HW * 0.75 + G; // v4：只滑進街的一半，兩側不會撞在一起
+      ctx.strokeStyle = `rgba(${inkS},0.7)`; ctx.lineWidth = 1; path(s); ctx.stroke();
+      path(s, nx * sg * d, ny * sg * d); ctx.fill();
+    }
+    ctx.fillStyle = `rgba(${inkS},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    hud();
+  }
+
+  function hud() {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">街廓</span>
+<span class="dim">BORROWED BLOCKS</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">一封郵件佔一塊地
+沒讀的那幾塊滑出原地，借到街上</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${MAIL}</span> <span class="dim">封郵件</span>   <span class="big">${UNREAD}</span> <span class="dim">封未讀</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬讀值</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup();
+  if (EINK && innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200);
+  draw();
+  if (!EINK) { let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(); }, 200); }); }
+})();
+</script>
+</body>
+</html>

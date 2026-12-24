@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>根系待辦｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：空間殖民演算法長出一棵樹，地平線上方是枝冠、下方是根系。待辦數決定枝冠要去搆的點，待審和提醒決定根系要去搆的點；沒被搆到的點留成散落的小點，像還沒做完的事。線寬依管線模型，主幹粗、末梢細。網頁版看它生長，另有白底電子紙靜態版。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 合成資料（取自 GPT repo fixture.json），不是即時資料 -->
+<script type="application/json" id="data">{"date":"2026-12-08","time":"02:44","tasks":{"todo":28,"review":1,"reminders":2}}</script>
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const D = JSON.parse(document.getElementById('data').textContent);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  // ?todo=&review= 可換值測（review 含提醒）
+  const todo = clamp(Math.round(+(Q.get('todo') ?? D.tasks.todo)), 0, 80);
+  const review = clamp(Math.round(+(Q.get('review') ?? (D.tasks.review + D.tasks.reminders))), 0, 40);
+  const NA = 1100 + todo * 70, NB = 800 + review * 220;   // 枝冠、根系各要去搆的點
+
+  let seed = 20261208 + todo * 17 + review * 101;
+  const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+  const TOP = 62, FB = 90, STEP = 4, CS = 64;
+  let DI = 64, DK = 11, phase = 1, CA, CB, SAMPLE, AB, NAng;   // 第 2 階段：在同樣的群聚裡撒密的近距點，長出細枝
+  let SEEN;   // 已長過的位置（四捨五入到 1px），避免同一點被左右拉扯而原地重複長
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  let W, H, HZ, y0, y1, AX, AY, AK, alive, NXs, NYs, NP, NKind, it, done;
+
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight;
+    const dpr = EINK ? 2 : (devicePixelRatio || 1);
+    cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px'; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    y0 = TOP + 22; y1 = H - FB - 16; HZ = y0 + (y1 - y0) * 0.6;
+    const cx = W * 0.5;
+    // 枝冠：幾個大小不一的瓣疊成的輪廓；根系：地平線下一片扁而寬的範圍，越往下越稀
+    // 吸引點從幾團大小、濃淡不一的群聚裡抽（高斯），不再是一個橢圓均勻撒：枝冠和根系才會偏、有疏有密
+    const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
+    const clusters = (k, xa, xb, ya, yb) => { const c = []; for (let i = 0; i < k; i++) c.push([xa + rnd() * (xb - xa), ya + rnd() * (yb - ya), 16 + rnd() * 46, 0.2 + rnd() ** 2 * 2]); return c; };
+    const sample = (cl, N, kind, ya, yb) => {
+      const tot = cl.reduce((s, c) => s + c[3], 0); let got = 0, guard = 0;
+      while (got < N && guard++ < 400000) {
+        let r = rnd() * tot, c = cl[0]; for (const q of cl) { r -= q[3]; if (r <= 0) { c = q; break; } }
+        const x = c[0] + gauss() * c[2] * 1.3, y = c[1] + gauss() * c[2] * 0.8;
+        if (y < ya || y > yb || x < 24 || x > W - 24) continue;
+        AX.push(x); AY.push(y); AK.push(kind); got++;
+      }
+    };
+    AX = []; AY = []; AK = [];
+    // 群聚中心放在範圍內側，高斯尾巴自然變稀，邊緣不會被切成直線
+    CA = clusters(11, cx - W * 0.28, cx + W * 0.25, y0 + 120, HZ - 130);
+    CA.push([cx + (rnd() - 0.5) * 60, y0 + 110 + rnd() * 30, 40, 1.4]);   // 冠頂中央補一團，免得中間空掉
+    CB = clusters(8, cx - W * 0.3, cx + W * 0.29, HZ + 60, y1 - 70);
+    SAMPLE = () => { sample(CA, NA, 0, y0 + 4, HZ - 50); sample(CB, NB, 1, HZ + 22, y1 - 4); };
+    DI = 64; DK = 11; phase = 1;
+    SAMPLE();
+    alive = new Uint8Array(AX.length).fill(1);
+    // 吸引點分批出現（第 0–140 次迭代之間隨機），生長前緣才不會像一面牆平推出一排平行長枝
+    AB = new Float32Array(AX.length); for (let a = 0; a < AB.length; a++) AB[a] = rnd() * 140;
+    // 主幹往上、主根往下，各先長到能被吸引點看見為止
+    NXs = [cx]; NYs = [HZ]; NP = [-1]; NKind = [2]; NAng = [];
+    // 主幹往上、主根往下，一直長到有吸引點在搆得到的範圍內
+    const sees = (x, y, kind) => { for (let a = 0; a < AX.length; a++) if (AK[a] === kind && Math.hypot(AX[a] - x, AY[a] - y) < DI) return true; return false; };
+    let p = 0; for (let y = HZ - STEP; y > y0; y -= STEP) { const x = cx + 10 * Math.sin((HZ - y) / 26); NXs.push(x); NYs.push(y); NP.push(p); NKind.push(0); p = NXs.length - 1; if (sees(x, y, 0)) break; }
+    p = 0; for (let y = HZ + STEP; y < y1; y += STEP) { NXs.push(cx); NYs.push(y); NP.push(p); NKind.push(1); p = NXs.length - 1; if (sees(cx, y, 1)) break; }
+    it = 0; done = false; SEEN = new Set();
+  }
+
+  function grow() {
+    const n = NXs.length, gw = Math.ceil(W / CS) + 1, grid = new Map();
+    for (let i = 0; i < n; i++) { const k = ((NYs[i] / CS) | 0) * gw + ((NXs[i] / CS) | 0); let b = grid.get(k); if (!b) grid.set(k, b = []); b.push(i); }
+    const sx = new Float32Array(n), sy = new Float32Array(n), sc = new Uint16Array(n);
+    let any = false;
+    for (let a = 0; a < AX.length; a++) {
+      if (!alive[a] || AB[a] > it) continue;
+      const x = AX[a], y = AY[a], gx = (x / CS) | 0, gy = (y / CS) | 0;
+      let best = -1, bd = DI;
+      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+        const b = grid.get((gy + oy) * gw + gx + ox); if (!b) continue;
+        for (const i of b) { if (NKind[i] !== 2 && NKind[i] !== AK[a]) continue; const d = Math.hypot(x - NXs[i], y - NYs[i]); if (d < bd) { bd = d; best = i; } }
+      }
+      if (best < 0) continue;
+      if (bd < DK) { alive[a] = 0; continue; }
+      sx[best] += (x - NXs[best]) / bd; sy[best] += (y - NYs[best]) / bd; sc[best]++; any = true;
+    }
+    for (let i = 0; i < n; i++) {
+      if (!sc[i]) continue;
+      let dx = sx[i] / sc[i], dy = sy[i] / sc[i];
+      // 枝往上一點點、根往下一點點（向光／向地）
+      dy += NKind[i] === 1 ? 0.12 : -0.08;
+      // 用一個慢變的角度場把方向轉一點點，枝幹才會捲，不會一路直
+      // 每條枝自己的彎曲（隨父節點延續的隨機漫步），相鄰枝不會轉同一個角度而變平行
+      const ang = (NAng[i] ?? 0) * 0.85 + (rnd() - 0.5) * 0.32;
+      { const c = Math.cos(ang), s = Math.sin(ang); const tx = dx * c - dy * s; dy = dx * s + dy * c; dx = tx; }
+      const l = Math.hypot(dx, dy);
+      if (l < 0.15) continue;
+      const nx = NXs[i] + dx / l * STEP, ny = NYs[i] + dy / l * STEP, key = Math.round(nx) * 4096 + Math.round(ny);
+      if (SEEN.has(key)) continue; SEEN.add(key);
+      NXs.push(NXs[i] + dx / l * STEP); NYs.push(NYs[i] + dy / l * STEP); NP.push(i); NAng[NXs.length - 1] = ang; NKind.push(NKind[i] === 2 ? (dy > 0 ? 1 : 0) : NKind[i]);
+    }
+    it++;
+    if (((!any || NXs.length === n) && it > (phase === 1 ? 140 : 0)) || it > 900) {
+      if (phase < 3) {
+        // 主架構長完後再撒兩層點：第 2 層搆 44、離枝 20px 以上；第 3 層搆 24、離枝 10px 以上。細枝一層層分叉進空處
+        const GAP = phase === 1 ? 20 : 10;
+        if (phase === 1) { DI = 44; DK = 6; } else { DI = 24; DK = 4; }
+        phase++; it = 0;
+        const keep = AX.length; SAMPLE();
+        // 只留落在空洞裡的點（離現有節點 > 20px），細枝才會長進空處、長成多層分叉，不是貼著主枝的細毛
+        const gw = Math.ceil(W / CS) + 1, grid = new Map();
+        for (let i = 0; i < NXs.length; i++) { const k = ((NYs[i] / CS) | 0) * gw + ((NXs[i] / CS) | 0); let b = grid.get(k); if (!b) grid.set(k, b = []); b.push(i); }
+        const na = new Uint8Array(AX.length); na.set(alive);
+        for (let a = keep; a < AX.length; a++) {
+          const gx = (AX[a] / CS) | 0, gy = (AY[a] / CS) | 0; let ok = true;
+          for (let oy = -1; oy <= 1 && ok; oy++) for (let ox = -1; ox <= 1 && ok; ox++) { const b = grid.get((gy + oy) * gw + gx + ox); if (b) for (const i of b) if (Math.hypot(AX[a] - NXs[i], AY[a] - NYs[i]) < GAP) { ok = false; break; } }
+          na[a] = ok ? 1 : 0;
+        }
+        alive = na; const nb = new Float32Array(AX.length); nb.set(AB); AB = nb;
+      } else { twigs(); done = true; }
+    }
+  }
+
+  // 最後一步：在既有枝上遞迴分叉長細枝（沿切線斜出 25–45°，每層長度 ×0.65，3 層，碰到別的枝就停）
+  function twigs() {
+    const n0 = NXs.length, desc = new Float32Array(n0);
+    for (let i = n0 - 1; i >= 0; i--) { desc[i] += 1; if (NP[i] >= 0) desc[NP[i]] += desc[i]; }
+    const occ = new Map(), key = (x, y) => ((y >> 2) << 12) | (x >> 2);
+    for (let i = 0; i < n0; i++) occ.set(key(NXs[i] | 0, NYs[i] | 0), i);
+    const grow1 = (from, ang, len, depth) => {
+      let p = from, x = NXs[from], y = NYs[from], steps = Math.max(2, Math.round(len / STEP));
+      const start = NXs.length;
+      // 長不到 3 步就停的細枝整條拿掉，免得粗枝旁留下短刺
+      const undo = (s) => { if (s < 3) { for (let j = start; j < NXs.length; j++) occ.delete(key(NXs[j] | 0, NYs[j] | 0)); NXs.length = NYs.length = NP.length = NKind.length = start; } };
+      for (let s = 0; s < steps; s++) {
+        ang += (rnd() - 0.5) * 0.25;
+        x += Math.cos(ang) * STEP; y += Math.sin(ang) * STEP;
+        if (x < 24 || x > W - 24 || y < y0 || y > y1) return undo(s);
+        if (NKind[from] === 0 ? y > HZ - 6 : y < HZ + 6) return undo(s);
+        const k = key(x | 0, y | 0), o = occ.get(k);
+        if (o !== undefined && s > 1) return undo(s);
+        NXs.push(x); NYs.push(y); NP.push(p); NKind.push(NKind[from]); p = NXs.length - 1; occ.set(k, p);
+      }
+      if (depth > 1) for (const sg of [-1, 1]) if (rnd() < 0.85) grow1(p, ang + sg * (0.44 + rnd() * 0.35), len * (0.6 + rnd() * 0.1), depth - 1);
+    };
+    for (let i = 1; i < n0; i++) {
+      if (desc[i] < 6 || desc[i] > 400 || rnd() > 0.07) continue;
+      const p = NP[i]; if (p < 0) continue;
+      const t = Math.atan2(NYs[i] - NYs[p], NXs[i] - NXs[p]), sg = rnd() < 0.5 ? -1 : 1;
+      grow1(i, t + sg * (0.44 + rnd() * 0.35), 10 + Math.sqrt(desc[i]) * 2.2, 3);
+    }
+  }
+
+  function draw() {
+    ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fillRect(0, 0, W, H);
+    const ink = EINK ? '0,0,0' : '222,234,230';
+    // 土：地平線以下極淡一層
+    ctx.fillStyle = `rgba(${ink},${EINK ? 0.035 : 0.04})`; ctx.fillRect(0, HZ, W, y1 + 16 - HZ);
+    ctx.fillStyle = `rgba(${ink},0.55)`; ctx.fillRect(0, HZ, W, 0.8);
+    // 沒被搆到的點：還沒做完的事
+    ctx.fillStyle = `rgba(${ink},0.45)`;
+    for (let a = 0; a < AX.length; a++) if (alive[a]) ctx.fillRect(AX[a] - 0.6, AY[a] - 0.6, 1.2, 1.2);
+    // 管線模型：每段的粗細 ∝ 下游末梢數的 1/2.6 次方
+    const n = NXs.length, leaves = new Float32Array(n), hasChild = new Uint8Array(n);
+    for (let i = 1; i < n; i++) hasChild[NP[i]] = 1;
+    // 枝長的鏈很長、末梢不多，用末梢數算太細；改用下游節點數（≈ 下游枝長總和）
+    for (let i = n - 1; i >= 0; i--) { leaves[i] += 1; if (NP[i] >= 0) leaves[NP[i]] += leaves[i]; }
+    // 粗細階差拉大：末梢 0.35px，主幹約 15px（指數 1/2.2）
+    const L = 12, paths = []; for (let l = 0; l < L; l++) paths.push(new Path2D());
+    // 根基：地平線上下 40px 內的段，至少要有主幹粗細的一部分，接地處才不會反而變細
+    const trunkW = Math.min(11, 0.42 * Math.pow(leaves[0], 0.42));
+    const wOf = (i) => { const w = Math.min(11, 0.42 * Math.pow(leaves[i], 0.42)), d = Math.abs(NYs[i] - HZ); return d < 30 && leaves[i] > 6 ? Math.max(w, trunkW * 0.7 * (1 - (d / 30) ** 2)) : w; };
+    for (let i = 1; i < n; i++) {
+      // 分岔後的主要延續枝（承接母段一半以上的下游）粗細往母段靠，才不會一下掉一截；側枝照自己的粗細，免得根部長刺
+      const p = NP[i], w = p > 0 && leaves[i] >= 0.5 * leaves[p] ? Math.max(wOf(i), 0.8 * wOf(p)) : wOf(i), l = clamp(Math.floor(Math.log2(w / 0.35) * 2), 0, L - 1);
+      paths[l].moveTo(NXs[p], NYs[p]); paths[l].lineTo(NXs[i], NYs[i]);
+    }
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (let l = 0; l < L; l++) { ctx.lineWidth = 0.35 * Math.pow(2, (l + 0.5) / 2); ctx.strokeStyle = `rgba(${ink},${0.32 + 0.07 * l})`; ctx.stroke(paths[l]); }
+    // 尺
+    ctx.fillStyle = `rgba(${ink},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    ctx.font = '10px Consolas, monospace'; ctx.textBaseline = 'top'; const ry = H - 14;
+    ctx.fillStyle = `rgba(${ink},0.6)`; ctx.fillRect(24, ry, W - 48, 1);
+    for (let x = 0; x <= W - 48; x += 20) { const T = x % 100 === 0 ? 6 : 3; ctx.fillRect(24 + x, ry - T, 1, T); if (x % 100 === 0) ctx.fillText(String(x).padStart(4, '0'), 24 + x, ry - 18); }
+    readout();
+  }
+
+  const $ = (id) => document.getElementById(id);
+  function hud() {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">根系待辦</span>\n<span class="dim">CROWN AND ROOTS · SPACE COLONIZATION</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${todo}</span> 待辦 → 枝冠 <span class="dim">${NA} 點</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `根系 <span class="dim">${NB} 點</span> ← 待審＋提醒 <span class="big">${review}</span>\n<span class="dim">模擬快照 ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+  function readout() {
+    let left = 0; for (let a = 0; a < alive.length; a++) left += alive[a];
+    $('tr').innerHTML = `<span class="dim">ATTRACT r ${DI} · KILL r ${DK} · STEP ${STEP}\nITER ${it}   NODES ${NXs.length}   UNREACHED ${left}</span>`;
+  }
+
+  setup(); hud();
+  if (EINK) {
+    if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200);
+    while (!done) grow(); draw();
+  } else {
+    let hold = 0;
+    const loop = () => {
+      if (!done) { grow(); grow(); draw(); }
+      else if (++hold > 600) { hold = 0; setup(); }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+    let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); hud(); }, 200); });
+  }
+})();
+</script>
+</body>
+</html>

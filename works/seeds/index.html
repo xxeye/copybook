@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>步數種盤｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：一天的步數長成一盤葉序排列的種子。盤面是一萬步目標的 500 個種位，照黃金角排列；每 20 步長出一粒，從中心往外長，沒走到的種位只留小點。睡眠時數決定種子長得多飽滿。白底電子紙版與暗底網頁版，網頁版看得到種子一粒粒長出來。像向日葵花盤。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 合成資料（取自 GPT repo fixture.json），不是即時資料 -->
+<script type="application/json" id="data">{"date":"2026-12-08","time":"02:44","steps":3840,"sleep_hours":7.2}</script>
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const D = JSON.parse(document.getElementById('data').textContent);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const $ = id => document.getElementById(id);
+  // ?steps=&sleep= 可換值測
+  const steps = clamp(+(Q.get('steps') ?? D.steps), 0, 10000), sleep = clamp(+(Q.get('sleep') ?? D.sleep_hours), 3, 10);
+  const GOAL = 10000, PER = 20, N = GOAL / PER, K = Math.floor(steps / PER);   // 500 個種位，長了 K 粒
+  const GROW = clamp(sleep / 8, 0.4, 1.15);                                     // 睡滿 8 小時種子長到幾乎碰到鄰居
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const TOP = 62, FB = 90;
+  let W, H, FH, CX, CY, C, P = [];
+
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    const dpr = EINK ? 2 : (devicePixelRatio || 1);   // 電子書版用 2 倍畫，刻線縮下來才不鋸齒
+    cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const R = FH * 0.5; CX = W * 0.5; CY = TOP + FH / 2; C = R / Math.sqrt(N);
+    // Vogel 葉序：第 n 粒在黃金角 n·137.5°、半徑 c·√n
+    P = [];
+    const GA = Math.PI * (3 - Math.sqrt(5));
+    // 真的花盤不是完美的：越往外螺旋越扭（角度隨半徑偏轉），盤面再加一點低頻起伏，不是教科書的費氏圖（v5）
+    for (let n = 0; n < N; n++) {
+      const r0 = C * Math.sqrt(n + 0.5), u = r0 / R;
+      const a = n * GA + 0.55 * u * u, r = r0 * (1 + 0.06 * Math.sin(n * GA * 2 + 1.3) * u + 0.04 * Math.sin(3 * n * GA + 0.4) * u);
+      P.push({ x: CX + r * Math.cos(a), y: CY + r * Math.sin(a), a: a - 0.35 * u, r });
+    }
+    // 每粒到最近鄰居的距離，種子最多長到一半
+    for (const p of P) { let m = 1e9; for (const q of P) if (q !== p) m = Math.min(m, Math.hypot(p.x - q.x, p.y - q.y)); p.d = m; }
+  }
+
+  function seed(p, k, t) {
+    // 種子是一顆沿半徑方向的淚滴，外圈一道實線，裡面再一兩道淡線
+    // 中心的種子小、往外漸大（最外圈約是中心的 1.6 倍），再加一點個別差異
+    // 最新長出的一成種子還在長：越晚長的越小，邊緣參差，不是一個正圓
+    const fresh = clamp((K - k) / Math.max(1, K * 0.12), 0, 1), young = 0.3 + 0.7 * fresh * (0.6 + 0.4 * Math.abs(Math.sin(k * 3.7)));
+    const s = p.d * 0.5 * GROW * t * (fresh < 1 ? young : 1) * (0.66 + 0.42 * Math.sqrt(k / Math.max(1, K))) * (0.9 + 0.1 * Math.sin(k * 12.9898) * Math.sin(k * 78.233));
+    if (s < 0.6) return;
+    const ink = EINK ? '0,0,0' : '222,234,230', paper = EINK ? '#fff' : '#050607';
+    const ca = Math.cos(p.a), sa = Math.sin(p.a);
+    ctx.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const th = i / 40 * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
+      const along = s * 1.15 * c * (c > 0 ? 1 : 0.85), across = s * 0.78 * sn * (1 - 0.25 * c);   // 朝外端圓、朝心端尖
+      const x = p.x + along * ca - across * sa, y = p.y + along * sa + across * ca;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    // 版畫：先填墨，越早長出的（靠中心）越濃；再用紙色刻橫向細線，越往外線距越密、墨越淡
+    const age = k / Math.max(1, K - 1);
+    ctx.fillStyle = `rgba(${ink},${0.98 - 0.48 * Math.pow(age, 0.8)})`; ctx.fill();
+    if (s < 3) return;   // 太小的種子只填墨，不刻線，免得鋸齒
+    ctx.save(); ctx.clip();
+    // 外圈淡種子刻線放寬加粗，電子紙上才不會糊成一片灰（v4）
+    const gap = 3.4 + 1.0 * age;
+    ctx.strokeStyle = paper; ctx.lineWidth = 0.6 + 0.8 * age;
+    ctx.beginPath();
+    for (let u = -s * 1.2; u <= s * 1.2; u += gap) {   // 刻線垂直於半徑，像種殼的橫紋
+      // 刻線往外側微彎，順著種子圓的那一端
+      const b = u + s * 0.35;
+      ctx.moveTo(p.x + u * ca - s * sa, p.y + u * sa + s * ca);
+      ctx.quadraticCurveTo(p.x + b * ca, p.y + b * sa, p.x + u * ca + s * sa, p.y + u * sa - s * ca);
+    }
+    ctx.stroke(); ctx.restore();
+  }
+
+  function draw(shown) {
+    ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fillRect(0, 0, W, H);
+    const ink = EINK ? '0,0,0' : '222,234,230';
+    ctx.fillStyle = `rgba(${ink},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    // 還沒走到的種位：極小的點
+    ctx.fillStyle = `rgba(${ink},0.55)`;
+    // 空著的種窩：順著種子方向的一道短刻痕，像花托上還沒長種子的凹痕，不是進度條上的點（v6）
+    ctx.strokeStyle = `rgba(${ink},0.5)`; ctx.lineWidth = 1; ctx.beginPath();
+    for (let n = Math.ceil(shown); n < N; n++) { const p = P[n], h = p.d * 0.16, c = Math.cos(p.a) * h, s = Math.sin(p.a) * h; ctx.moveTo(p.x - c, p.y - s); ctx.lineTo(p.x + c, p.y + s); }
+    ctx.stroke();
+    for (let n = 0; n < Math.min(K, Math.ceil(shown)); n++) seed(P[n], n, clamp(shown - n, 0, 1));
+    hud();
+  }
+
+  function hud() {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">步數種盤</span>\n<span class="dim">PHYLLOTAXIS · 137.5°</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">1 SEED / ${PER} STEPS\nGOAL ${GOAL} = ${N} SITES</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${steps}</span> 步 <span class="dim">${K} / ${N} 粒</span>   <span class="big">${sleep}</span> 小時睡眠 <span class="dim">飽滿 ${Math.round(GROW * 100)}%</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬快照 ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup();
+  if (EINK) { if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200); draw(K); }
+  else {
+    // 網頁版：種子從中心一粒粒長出來，約 8 秒長完
+    let t0 = performance.now();
+    const tick = now => { const s = (now - t0) / 8000 * K; draw(Math.min(s, K)); if (s < K + 1) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(K); }, 200); });
+  }
+})();
+</script>
+</body>
+</html>

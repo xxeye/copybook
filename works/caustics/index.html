@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>焦散｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：光穿過起伏的水面，在池底聚成網狀的亮紋（焦散）。室外溫度決定水面起伏的強弱，風扇轉速決定波紋的細密。用數十萬條光線折射後在池底累積密度畫成。網頁版水面持續流動、亮網在暗底上游移；白底電子紙版把亮網印成墨色細網。像泳池底的光紋、水波光影。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 合成資料（取自 GPT repo fixture.json），不是即時資料 -->
+<script type="application/json" id="data">{"date":"2026-12-08","time":"02:44","weather":{"location":"板橋","temperature_c":22},"pi":{"fan_rpm":2800}}</script>
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const D = JSON.parse(document.getElementById('data').textContent);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  // ?temp=&rpm= 可換值測
+  const temp = clamp(+(Q.get('temp') ?? D.weather.temperature_c), -5, 40), rpm = clamp(+(Q.get('rpm') ?? D.pi.fan_rpm), 0, 5000);
+  const FOCUS = 1.8 + clamp((temp + 5) / 45, 0, 1) * 3.6;   // 越熱，水面越起伏，焦散越銳利
+  const LAM = 150 - rpm / 5000 * 95;                          // 風扇越快，波紋越細密（波長 px）
+
+  let seed = 20261221;
+  const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  // 水面：14 道方向、波長、強度各異的波疊加（Σa = 1）
+  // 方向取全圓（不然網會全往同一斜向排），波長分佈拉寬，大小網眼並存
+  const NW = 14, WV = [];
+  for (let i = 0; i < NW; i++) {
+    const th = rnd() * 6.283, k = 2 * Math.PI / (LAM * (0.3 + rnd() * rnd() * 1.4));
+    WV.push({ dx: Math.cos(th), dy: Math.sin(th), k, a: 0.3 + rnd(), ph: rnd() * 6.283, w: 0.4 + rnd() * 0.5 });
+  }
+  // 再加 3 道長湧浪（波長 4–7 倍）：把細網扭成大片的聚散走向，打破全幅均勻的泡狀感
+  for (let i = 0; i < 3; i++) {
+    const th = rnd() * 6.283;
+    // 第一道湧浪最強，拉出一條貫穿畫面的主帶
+    WV.push({ dx: Math.cos(th), dy: Math.sin(th), k: 2 * Math.PI / (LAM * (4 + rnd() * 3)), a: i === 0 ? 1.4 : 0.7 + rnd() * 0.4, ph: rnd() * 6.283, w: 0.15 + rnd() * 0.15 });
+  }
+  // 再加 6 道短波（波長 0.15–0.3 倍）：在大網眼裡補出次級細網，遠近才有層次
+  for (let i = 0; i < 0; i++) {   // 12-21 試過 6 道：空處變成碎點而不是細網，先關掉
+    const th = rnd() * 6.283;
+    WV.push({ dx: Math.cos(th), dy: Math.sin(th), k: 2 * Math.PI / (LAM * (0.15 + rnd() * 0.15)), a: 0.35 + rnd() * 0.2, ph: rnd() * 6.283, w: 0.9 + rnd() * 0.6 });
+  }
+  const NV = WV.length;
+  const sa = WV.reduce((s, v) => s + v.a, 0); WV.forEach(v => v.a /= sa);
+
+  const TOP = 62, FB = 90;
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  let W, H, FH, img, dens, RS, SC, BW, BH, off;
+
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    // 光線間距（px）與累積緩衝的解析度：電子書版每像素約 6 條、全解析度；
+    // 網頁版每格都要重算，改半解析度、每格 1 條光線（約 1/25 的計算量），再放大貼上
+    RS = EINK ? 0.4 : 2; SC = EINK ? 1 : 0.5;
+    cv.width = W; cv.height = H; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    BW = Math.ceil(W * SC); BH = Math.ceil(FH * SC);
+    img = ctx.createImageData(BW, BH); dens = new Float32Array(BW * BH);
+    off = SC === 1 ? null : new OffscreenCanvas(BW, BH);
+  }
+  const sm = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
+
+  // 每條光線垂直打進水面，依水面斜率偏折，落在池底；位移 = FOCUS × Σ (a/k) cos(...) · 方向
+  function trace(t) {
+    dens.fill(0);
+    const M = 40;   // 邊緣外多打一圈，避免畫面邊被拉空
+    let h = 12345;
+    for (let y0 = -M; y0 < FH + M; y0 += RS) for (let x0 = -M; x0 < W + M; x0 += RS) {
+      // 光線位置加一點抖動，免得規則格點在暗處排出條紋
+      h = (h * 1103515245 + 12345) >>> 0; const x = x0 + ((h >>> 8 & 255) / 256 - 0.5) * RS;
+      h = (h * 1103515245 + 12345) >>> 0; const y = y0 + ((h >>> 8 & 255) / 256 - 0.5) * RS;
+      // 水面一邊平靜一邊起伏：起伏強度隨位置緩慢變化，畫面才有從柔到銳的走向
+      const m = FOCUS * (0.72 + 0.28 * (0.5 + 0.5 * Math.sin(x / W * 2.6 - 0.9) * Math.cos(y / FH * 1.6 - 0.4)));
+      let ox = 0, oy = 0;
+      for (let i = 0; i < NV; i++) {
+        const v = WV[i], c = Math.cos(v.k * (v.dx * x + v.dy * y) + v.ph - v.w * t) * v.a / v.k * m;
+        ox += c * v.dx; oy += c * v.dy;
+      }
+      const X = (x + ox) * SC, Y = (y + oy) * SC, ix = X | 0, iy = Y | 0;
+      if (ix < 0 || iy < 0 || ix >= BW - 1 || iy >= BH - 1) continue;
+      const fx = X - ix, fy = Y - iy, o = iy * BW + ix;
+      dens[o] += (1 - fx) * (1 - fy); dens[o + 1] += fx * (1 - fy); dens[o + BW] += (1 - fx) * fy; dens[o + BW + 1] += fx * fy;
+    }
+  }
+
+  function draw(t) {
+    trace(t);
+    const per = 1 / (RS * RS * SC * SC), d = img.data;
+    for (let i = 0; i < dens.length; i++) {
+      const v = dens[i] / per;   // 1 = 平均亮度
+      // 兩段色調：略聚光（1.4–2.4）只上極淡的墨，讀成淡網；真正的焦散線（2.4–6.5）才上黑，灰暈就不會整片糊
+      // （12-21 試過把淡網改成 4×4 網點，盲評嫌碎噪點，拿掉）
+      const L = 0.18 * sm(1.4, 2.4, v) + 0.82 * sm(2.4, 6.5, v);
+      const o = i * 4;
+      if (EINK) { const c = 255 - 240 * L; d[o] = d[o + 1] = d[o + 2] = c; }
+      else { const l = 8 + 240 * L; d[o] = l * 0.82; d[o + 1] = l * 0.97; d[o + 2] = l; }
+      d[o + 3] = 255;
+    }
+    ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fillRect(0, 0, W, H);
+    if (!off) ctx.putImageData(img, 0, TOP);
+    else { off.getContext('2d').putImageData(img, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(off, 0, TOP, W, FH); }
+    const ink = EINK ? '0,0,0' : '222,234,230';
+    ctx.fillStyle = `rgba(${ink},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    ctx.font = '10px Consolas, monospace'; ctx.textBaseline = 'top'; const ry = H - 14;
+    ctx.fillStyle = `rgba(${ink},0.6)`; ctx.fillRect(24, ry, W - 48, 1);
+    for (let x = 0; x <= W - 48; x += 20) { const T = x % 100 === 0 ? 6 : 3; ctx.fillRect(24 + x, ry - T, 1, T); if (x % 100 === 0) ctx.fillText(String(x).padStart(4, '0'), 24 + x, ry - 18); }
+  }
+
+  const $ = (id) => document.getElementById(id);
+  function hud() {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">焦散</span>\n<span class="dim">CAUSTICS · REFRACTED RAY DENSITY</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">RAYS ${Math.round((W + 80) * (FH + 80) / RS / RS).toLocaleString()}   WAVES ${NV}\nFOCUS ${FOCUS.toFixed(2)}   λ ${LAM.toFixed(0)}px</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${temp}°</span> ${D.weather.location}室外溫度 → 水面起伏 <span class="dim">×${FOCUS.toFixed(2)}</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `波紋 <span class="dim">λ ${LAM.toFixed(0)}px</span> ← 風扇轉速 <span class="big">${rpm}</span> rpm\n<span class="dim">模擬快照 ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup(); hud();
+  if (EINK) { if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200); draw(0); }
+  else {
+    const t0 = performance.now();
+    const loop = (now) => { draw((now - t0) / 1000 * 0.9); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+    let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); hud(); }, 200); });
+  }
+})();
+</script>
+</body>
+</html>

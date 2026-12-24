@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鑄塊｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：一天走過的點，距離近的接成團、鑄成黑塊，團與團接合處留白槽；搭車經過的點太散，只留空心小圈。白底電子紙版與暗底網頁版。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 模擬讀值（GPT repo rounds/20-cast-distance 的合成資料：3,840 步、行程 6.5 小時），不是即時資料 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const $ = id => document.getElementById(id);
+  const num = (k, d) => (Q.get(k) && isFinite(+Q.get(k))) ? +Q.get(k) : d;
+  const STEPS = Math.round(clamp(num('steps', 3840), 0, 30000)), TRAVEL = clamp(num('travel', 6.5), 0, 12);
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const TOP = 62, FB = 90;
+  let W, H, FH, DPR = 1;
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    DPR = EINK ? 2 : Math.min(2, devicePixelRatio || 1);
+    cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  // 凸殼（單調鏈）
+  function hull(P) {
+    const p = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    if (p.length < 3) return p;
+    const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], up = [];
+    for (const q of p) { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+    for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length > 1 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+    return lo.slice(0, -1).concat(up.slice(0, -1));
+  }
+
+  function draw() {
+    const ink = EINK ? [0, 0, 0] : [222, 234, 230], inkS = ink.join(','), bg = EINK ? '#fff' : '#050607';
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    const R = rng(2020);
+    const S = Math.min(W / 1200, FH / 608);
+    const X0 = W * 0.08, X1 = W * 0.92, Y0 = TOP + FH * 0.16, Y1 = TOP + FH * 0.84;
+    const pts = [], tracks = [];
+    // 走路：每 160 步一個點，分成三段路線，每段是一條小步的隨機走
+    // v1c：每 100 步一個點
+    const nW = clamp(Math.round(STEPS / 100), 0, 300);
+    const routes = 3;
+    for (let r = 0; r < routes; r++) {
+      // v1b：走路會繞回附近（往起點拉），擠成團；第一段最多，當主角
+      const cx0 = X0 + (X1 - X0) * [0.42, 0.16, 0.8][r], cy0 = Y0 + (Y1 - Y0) * [0.45, 0.72, 0.28][r];
+      let x = cx0, y = cy0, a = R() * 6.28;
+      const n = Math.round(nW * [0.62, 0.26, 0.12][r]);
+      for (let i = 0; i < n; i++) {
+        a += (R() - 0.5) * 2.2; x += Math.cos(a) * 15 * S + (cx0 - x) * 0.022; y += Math.sin(a) * 15 * S + (cy0 - y) * 0.022;
+        x = clamp(x, X0, X1); y = clamp(y, Y0, Y1);
+        pts.push([x, y, 0]); (tracks[r] = tracks[r] || []).push([x, y]);
+      }
+    }
+    // 行程：每小時 5 個點，沿一條從左下到右上的長弧散開，間距大多大於接合距離
+    // v1c：每小時 2.5 個點，間距大於接合距離，才會散著
+    const nT = Math.round(TRAVEL * 2.5);
+    for (let i = 0; i < nT; i++) {
+      const t = (i + 0.5) / Math.max(1, nT);
+      const x = X0 + (X1 - X0) * t + (R() - 0.5) * 30 * S;
+      const y = Y1 - (Y1 - Y0) * (0.15 + 0.7 * t) + Math.sin(t * 5) * 40 * S + (R() - 0.5) * 30 * S;
+      pts.push([x, y, 1]);
+    }
+    // Kruskal：由短邊往長邊接，只接短於 DTH 的邊
+    // v2：鑄塊放大（步距、接合距離、圓角都加大）
+    const DTH = 52 * S, E = [];
+    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+      const d = Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]);
+      if (d < DTH) E.push([d, i, j]);
+    }
+    E.sort((a, b) => a[0] - b[0]);
+    const par = pts.map((_, i) => i), sz = pts.map(() => 1);
+    const find = i => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+    const seams = [];
+    for (const [d, i, j] of E) {
+      const a = find(i), b = find(j);
+      if (a === b) continue;
+      // 兩團都已經有 4 點以上才接上：記下這道接縫
+      // 定稿後：白槽最多 6 道（步數很多時不會刮滿）
+      if (sz[a] >= 3 && sz[b] >= 3 && seams.length < 6) seams.push([i, j]);
+      if (sz[a] < sz[b]) { par[a] = b; sz[b] += sz[a]; } else { par[b] = a; sz[a] += sz[b]; }
+    }
+    const groups = new Map();
+    pts.forEach((p, i) => { const g = find(i); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(p); });
+    const R2 = 15 * S;
+    const blob = (P, dx, dy) => {
+      const h = hull(P);
+      ctx.beginPath();
+      h.forEach(([x, y], k) => k ? ctx.lineTo(x + dx, y + dy) : ctx.moveTo(x + dx, y + dy));
+      ctx.closePath(); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = R2 * 2;
+      ctx.fill(); ctx.stroke();
+    };
+    // 落影：鑄件有重量
+    // v1b：用不透明色，填色和描邊重疊處才不會一圈比較深
+    const mix = a => EINK ? `rgb(${Math.round(255 * (1 - a))},${Math.round(255 * (1 - a))},${Math.round(255 * (1 - a))})` : `rgb(${ink.map((c, i) => Math.round([5, 6, 7][i] + (c - [5, 6, 7][i]) * a)).join(',')})`;
+    // v2：拿掉淡灰落影（看起來糊）
+    // 鑄塊本體
+    ctx.fillStyle = ctx.strokeStyle = mix(0.92);
+    // v5：等距線往塊外擴，像鑄件四周砂模的層層壓痕；由外往內，每圈先描灰再描稍窄的底色，只留細環，越外越淡
+    const ring = (P, w) => { const h = hull(P); ctx.beginPath(); h.forEach(([x, y], q) => q ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.lineJoin = 'round'; ctx.lineWidth = w; ctx.stroke(); };
+    // v6：改成所有鑄塊共用的距離場等高線（逐像素取樣），靠近的塊外圈會融成同一片地形；行程散點也帶三圈小等高線
+    const segs = [];
+    for (const P of groups.values()) if (P.length >= 3) { const h = hull(P); h.forEach((a, q) => segs.push([a, h[(q + 1) % h.length]])); }
+    const sd = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1, t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / L, 0, 1); return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy); };
+    const lone = []; for (const P of groups.values()) if (P.length < 3) lone.push(...P);
+    // v7：圈數加多（14 圈），散點也併進同一個距離場
+    // v8：外圈收到 10 圈
+    const GAP = 9 * S, KMAX = 10;
+    const inHull = [];
+    for (const P of groups.values()) if (P.length >= 3) inHull.push(hull(P));
+    const inside = (x, y, h) => { let c = false; for (let i = 0, j = h.length - 1; i < h.length; j = i++) { const [xi, yi] = h[i], [xj, yj] = h[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+    const buck = Array.from({ length: KMAX + 1 }, () => new Path2D());
+    // v9：電子書版 2× 超取樣（每 0.5px 取一點），去鋸齒；網頁版維持 1px 以免大螢幕太慢
+    const SS = EINK ? 0.5 : 1;
+    for (let y = TOP + 2; y < H - FB - 2; y += SS) for (let x = 2; x < W - 2; x += SS) {
+      let d = 1e9;
+      for (const [a, b] of segs) { const v = sd(x, y, a, b); if (v < d) d = v; }
+      if (d < R2 + GAP * KMAX && inHull.some(h => inside(x, y, h))) continue;
+      d -= R2;
+      // v9：散點和主場用平滑最小值接起來，接合處的尖角磨圓
+      const KS = 7 * S;
+      for (const [px, py] of lone) { const v = Math.hypot(x - px, y - py) + 3 * GAP; if (v < d + 4 * KS) d = -KS * Math.log(Math.exp(-d / KS) + Math.exp(-v / KS)); }
+      const k = Math.floor(d / GAP), f = d - k * GAP;
+      // v8：每 5 圈一條主線（粗一點、深一點），其餘副線細而淡，學地形圖
+      const major = k % 5 === 0;
+      if (k > KMAX || k < 1 || f > (major ? 1.8 : 0.9)) continue;
+      buck[k].rect(x, y, SS, SS);
+    }
+    buck.forEach((p, k) => { if (k < 1) return; ctx.fillStyle = k % 5 === 0 ? mix(0.7) : mix(Math.max(0.25, 0.45 * (1 - k / 14))); ctx.fill(p); });
+    // v3：先畫軌跡（極細淡線），鑄塊蓋上去後只剩溢出塊外的路徑
+    ctx.strokeStyle = mix(0.3); ctx.lineWidth = 0.8; ctx.lineJoin = 'round';
+    for (const T of tracks) if (T && T.length > 1) { ctx.beginPath(); T.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); }
+    const TP = pts.filter(p => p[2] === 1);
+    ctx.setLineDash([2, 5]); ctx.strokeStyle = mix(0.35);
+    ctx.beginPath(); TP.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.setLineDash([]);
+    // v3：拿掉砂紋（電子紙會糊）；塊面純黑，凸殼本身留一道細白分模線
+    ctx.fillStyle = ctx.strokeStyle = mix(0.92);
+    for (const P of groups.values()) if (P.length >= 3) {
+      blob(P, 0, 0);
+      // v4：一層層澆鑄的等距細線（由外往內，間距 5 px），給塊面密度
+      for (let w = R2 * 2 - 5; w > 0; w -= 10) { ctx.strokeStyle = mix(0.72); ctx.lineWidth = w; ctx.stroke(); ctx.strokeStyle = mix(0.92); ctx.lineWidth = Math.max(0, w - 1.2); ctx.stroke(); }
+      ctx.strokeStyle = mix(0.45); ctx.lineWidth = 1; ctx.stroke();
+      // v4：每 100 步一點，壓成塊上的小白點
+      ctx.fillStyle = bg;
+      for (const [x, y] of P) { ctx.beginPath(); ctx.arc(x, y, 2.4 * S, 0, 6.283); ctx.fill(); }
+      ctx.fillStyle = ctx.strokeStyle = mix(0.92);
+    }
+    // 接縫：兩團第一次碰上的地方留一道白槽
+    // v2：白槽加粗加長
+    ctx.strokeStyle = bg; ctx.lineCap = 'round';
+    // v8：白槽只畫在凸殼裡面，不穿出塊邊
+    ctx.save(); ctx.beginPath();
+    for (const h of inHull) { h.forEach(([x, y], q) => q ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); }
+    ctx.clip();
+    for (const [i, j] of seams) {
+      const [ax, ay] = pts[i], [bx, by] = pts[j], mx = (ax + bx) / 2, my = (ay + by) / 2;
+      const nx = -(by - ay), ny = bx - ax, L = Math.hypot(nx, ny) || 1, h = 16 * S;
+      ctx.lineWidth = 3.2 * S; ctx.beginPath();
+      ctx.moveTo(mx - nx / L * h, my - ny / L * h); ctx.lineTo(mx + nx / L * h, my + ny / L * h); ctx.stroke();
+    }
+    ctx.restore();
+    // 沒靠攏的：一兩個點只留空心小圈
+    ctx.strokeStyle = `rgba(${inkS},0.6)`; ctx.lineWidth = 1.2;
+    for (const P of groups.values()) if (P.length < 3) {
+      if (P.length === 2) { ctx.beginPath(); ctx.moveTo(P[0][0], P[0][1]); ctx.lineTo(P[1][0], P[1][1]); ctx.stroke(); }
+      for (const [x, y] of P) { ctx.beginPath(); ctx.arc(x, y, 3.2 * S, 0, 6.283); ctx.stroke(); }
+    }
+    ctx.fillStyle = `rgba(${inkS},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    hud();
+  }
+
+  function hud() {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">鑄塊</span>
+<span class="dim">CAST · ONE DAY</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">走過的地方靠攏，鑄成一塊
+搭車經過的只留散點</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${STEPS.toLocaleString()}</span> <span class="dim">步</span>   <span class="big">${TRAVEL}</span> <span class="dim">小時行程</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬讀值</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup();
+  if (EINK && innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200);
+  draw();
+  if (!EINK) { let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(); }, 200); }); }
+})();
+</script>
+</body>
+</html>

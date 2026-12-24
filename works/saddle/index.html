@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一口鞍地｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：室外溫度和樹莓派核心溫度當成兩座山，用老地圖的暈滃短線刻出山形（背光的一面線密），主角是兩座山之間的鞍部，經過鞍點的粗線交叉成 8 字。溫度越高山越高、越寬。白底電子紙版與暗底網頁版。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 模擬讀值（GPT repo rounds/04-saddle 用的兩個數），不是即時資料 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const $ = id => document.getElementById(id);
+  const OUT = isFinite(+Q.get('out')) && Q.get('out') ? +Q.get('out') : 22;    // 室外 °C
+  const CORE = isFinite(+Q.get('core')) && Q.get('core') ? +Q.get('core') : 53; // Pi 核心 °C
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const TOP = 62, FB = 90;
+  let W, H, FH, DPR = 1;
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    DPR = EINK ? 2 : Math.min(2, devicePixelRatio || 1);
+    cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  // 兩座熱源：高＝溫度，寬也隨溫度（熱的山比較胖）；左下低丘＝室外，右上高峰＝核心
+  function field() {
+    const U = Math.min(W, FH * 1.55);
+    // v2：山變窄、拉開，中間加一個有限範圍的負項輕扣鞍部（照 GPT 04-saddle 的做法），低丘才不會被高峰吞掉
+    const P = [
+      { x: W * 0.3, y: TOP + FH * 0.63, h: OUT, s: U * (0.075 + 0.0011 * OUT), lab: `${OUT}°`, name: '室外' },
+      { x: W * 0.66, y: TOP + FH * 0.5, h: CORE, s: U * (0.075 + 0.0011 * CORE), lab: `${CORE}°`, name: '核心' }];
+    const mx = (P[0].x + P[1].x) / 2, my = (P[0].y + P[1].y) / 2, ms = U * 0.08, mh = 0;   // 負項太深會挖出一個坑、鞍點分成兩個；山拉開後不需要，留著參數
+    // 輕微扭曲座標，等溫線不會是完美橢圓（固定相位，可重現）
+    const wx = (x, y) => x + 9 * Math.sin(y / 97 + 1.3) + 5 * Math.sin((x + y) / 61), wy = (x, y) => y + 8 * Math.sin(x / 113 + 0.4) + 4 * Math.sin((x - y) / 53);
+    const f0 = (x, y) => P.reduce((s, p) => s + p.h * Math.exp(-((x - p.x) ** 2 + (y - p.y) ** 2) / (2 * p.s * p.s)), 0) - mh * Math.exp(-((x - mx) ** 2 + (y - my) ** 2) / (2 * ms * ms));
+    const f = (x, y) => f0(wx(x, y), wy(x, y));
+    // 鞍點：先沿兩峰連線找 f0 的最小值，再在附近找 |∇f| 最小的點
+    let best = 1e9, sx = 0, sy = 0;
+    for (let t = 0.05; t < 0.95; t += 0.002) { const x = P[0].x + (P[1].x - P[0].x) * t, y = P[0].y + (P[1].y - P[0].y) * t, v = f0(x, y); if (v < best) { best = v; sx = x; sy = y; } }
+    let gb = 1e9, bx = sx, by = sy;
+    for (let dy = -40; dy <= 40; dy += 1) for (let dx = -40; dx <= 40; dx += 1) { const x = sx + dx, y = sy + dy, g = Math.hypot(f(x + 0.5, y) - f(x - 0.5, y), f(x, y + 0.5) - f(x, y - 0.5)); if (g < gb) { gb = g; bx = x; by = y; } }
+    return { P, f, S: f(bx, by), sx: bx, sy: by };
+  }
+
+  function draw(reveal) {   // reveal 0–1：網頁版的等溫線逐條浮現
+    const ink = EINK ? [0, 0, 0] : [222, 234, 230], inkS = ink.join(',');
+    ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fillRect(0, 0, W, H);
+    const { P, f, S, sx, sy } = field();
+    const lo = P[0].h < P[1].h ? P[0] : P[1], hi = P[0].h < P[1].h ? P[1] : P[0];
+    // 等溫線：鞍部那條（主角，最粗）、外圍兩條（淡）、高峰兩條、低丘一條（如果低丘高過鞍部）
+    // v2：鞍線再粗，其餘等溫線淡化（地形交給暈滃線）
+    const L = [{ v: S, w: 2.6, a: 1 }, { v: S * 0.62, w: 0.7, a: 0.4 },   // v3：拿掉最外圈（被頂線切到）
+      { v: S + (hi.h - S) * 0.45, w: 0.7, a: 0.45 }, { v: S + (hi.h - S) * 0.8, w: 0.7, a: 0.45 }];
+    if (lo.h - S > 1) L.push({ v: S + (lo.h - S) * 0.55, w: 0.7, a: 0.45 });
+    if (Q.get('bare')) L.length = 1;   // v6 試過只留鞍線（盲評 5），v7 改回預設有細等溫線；?bare=1 看 v6
+    if (!Q.get('rings')) L.forEach((l, i) => { if (i > 0) l.a = 0; });   // v8：細等溫線不畫（帶狀暈滃已經畫出每一帶），只當暈滃的起訖；?rings=1 看回
+    const n = Math.ceil(L.length * reveal);
+    const D = DPR, PW = W * D, PH = H * D, img = ctx.getImageData(0, 0, PW, PH), px = img.data;
+    const y0 = (TOP + 2) * D, y1 = (H - FB - 2) * D;
+    for (let j = y0; j < y1; j++) for (let i = 0; i < PW; i++) {
+      const x = i / D, y = j / D, v = f(x, y), e = 0.5 / D, gx = (f(x + e, y) - f(x - e, y)) / (2 * e), gy = (f(x, y + e) - f(x, y - e)) / (2 * e), g = Math.hypot(gx, gy) + 1e-9;
+      let a = 0;
+      for (let q = 0; q < n; q++) { const l = L[q], dpx = Math.abs(v - l.v) / g * D, cov = clamp(l.w * D / 2 + 0.5 - dpx, 0, 1); if (cov > 0) a = Math.max(a, cov * l.a); }
+      if (!a) continue;
+      const p = (j * PW + i) * 4; for (let c = 0; c < 3; c++) px[p + c] = px[p + c] * (1 - a) + ink[c] * a;
+    }
+    ctx.putImageData(img, 0, 0);
+    // v2：暈滃線（Imhof 式坡向短線）。錯開的格點上，沿下坡方向畫一小段；坡越陡越長越粗，平地不畫
+    if (reveal >= 1) {
+      let seed = 7; const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+      let gmax = 0; for (let y = TOP + 10; y < H - FB - 10; y += 12) for (let x = 10; x < W - 10; x += 12) gmax = Math.max(gmax, Math.hypot(f(x + 1, y) - f(x - 1, y), f(x, y + 1) - f(x, y - 1)) / 2);
+      ctx.strokeStyle = `rgba(${inkS},0.85)`; ctx.lineCap = 'round';
+      // v7：帶狀暈滃（Imhof 經典排法）。種子取在每條等溫線上，沿上坡走到下一條等溫線為止，一筆剛好跨一帶；
+      // 沿線間距隨光：背光面 3.2px、受光面 9px。用空間格子避免種子太擠
+      const LV = [...new Set(L.map(l => l.v))].sort((a, b) => a - b), occ = new Map(), key = (x, y) => ((x / 3) | 0) + ',' + ((y / 3) | 0);
+      const near = (x, y, r) => { for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const q = occ.get(((x / 3 | 0) + a) + ',' + ((y / 3 | 0) + b)); if (q && q.some(([u, w]) => Math.hypot(u - x, w - y) < r)) return true; } return false; };
+      for (let y = TOP + 6; y < H - FB - 6; y += 1.5) for (let x = 4; x < W - 4; x += 1.5) {
+        const v = f(x, y), gx = (f(x + 1, y) - f(x - 1, y)) / 2, gy = (f(x, y + 1) - f(x, y - 1)) / 2, g = Math.hypot(gx, gy) + 1e-9;
+        const k = LV.findIndex(l => Math.abs(v - l) / g < 0.75); if (k < 0 || k === LV.length - 1) continue;
+        if (P.some(p => Math.hypot(x - p.x, y - p.y) < 28)) continue;
+        if (Math.hypot(x - sx, y - sy) < 16) continue;   // v8：鞍點旁不起筆，免得收成一道黑縫
+        const shade = 1 - (1 + (gx + gy) / (g * Math.SQRT2)) / 2, gap = 15 - 11.6 * shade;   // v8：受光面更疏
+        if (near(x, y, gap)) continue;
+        const kk = key(x, y); (occ.get(kk) || occ.set(kk, []).get(kk)).push([x, y]);
+        const pts = [[x, y]]; let cx = x, cy = y;
+        for (let st = 0; st < 80; st++) { const ax = (f(cx + 1, cy) - f(cx - 1, cy)) / 2, ay = (f(cx, cy + 1) - f(cx, cy - 1)) / 2, an = Math.hypot(ax, ay) + 1e-9; cx += 1.2 * ax / an; cy += 1.2 * ay / an; pts.push([cx, cy]); if (f(cx, cy) >= LV[k + 1] || an < 1e-4 || P.some(p => Math.hypot(cx - p.x, cy - p.y) < 30)) break; }   // 到下一條等溫線、或靠近峰頂（低丘頂上沒有下一條）就停
+        // v9：起筆交錯（去掉前段 0–35%），最外一帶只留靠內的 30–70%，外緣不再像一排睫毛
+        const h1 = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1, rr = Math.abs(h1);
+        pts.splice(0, Math.floor(pts.length * (k === 0 ? 0.3 + 0.4 * rr : 0.35 * rr)));
+        if (pts.length < 3) continue;
+        ctx.lineWidth = 0.35 + 1.25 * shade * shade; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let q = 1; q < pts.length; q++) ctx.lineTo(pts[q][0], pts[q][1]); ctx.stroke();
+      }
+      for (let y = 0; y < 0; y++) for (let x = 0; x < 0; x++) {   // v2–v6 的散點暈滃，停用
+        const px0 = x + (rnd() - 0.5) * 2.4, py0 = y + (rnd() - 0.5) * 2.4;   // 試過不抖動：水平方向的短線會連成長條，改回
+        const gx = (f(px0 + 1, py0) - f(px0 - 1, py0)) / 2, gy = (f(px0, py0 + 1) - f(px0, py0 - 1)) / 2, g = Math.hypot(gx, gy), s = g / gmax;
+        // v3：左上側光。上坡方向 (gx,gy) 與 (1,1) 同向＝這面朝西北受光、短線少；反向＝朝東南背光、短線密
+        const lit = (1 + (gx + gy) / (g * Math.SQRT2)) / 2, shade = 1 - lit;
+        if (s < 0.25 || rnd() > s * s * (0.1 + 1.6 * shade)) continue;
+        if (P.some(p => Math.hypot(px0 - p.x, py0 - p.y) < 34)) continue;   // 峰頂溫度字四周留白   // 只畫陡坡，機率隨坡度平方：線大約減一半以上
+        if (f(px0, py0) < S * 0.62) continue;   // v4：只在最外那條等溫線以內畫，外面不留零星短線
+        // v4：沿坡向流線積分成短曲線（往上坡、往下坡各走兩步），像手繪地圖的暈滃
+        const len = 3 + 6 * s, st = len / 4, pts = [[px0, py0]];
+        for (const dir of [1, -1]) {
+          let cx = px0, cy = py0;
+          for (let k = 0; k < 2; k++) { const ax = (f(cx + 1, cy) - f(cx - 1, cy)) / 2, ay = (f(cx, cy + 1) - f(cx, cy - 1)) / 2, an = Math.hypot(ax, ay) + 1e-9; cx += dir * st * ax / an; cy += dir * st * ay / an; dir > 0 ? pts.push([cx, cy]) : pts.unshift([cx, cy]); }
+        }
+        ctx.lineWidth = 0.6 + 0.9 * s + 0.6 * shade; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]); ctx.stroke();
+      }
+    }
+    // 峰頂的溫度字，鞍點一個小十字
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const p of P) { ctx.font = `300 ${p === hi ? 17 : 14}px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif`; ctx.fillStyle = `rgba(${inkS},0.8)`; ctx.fillText(p.lab, p.x, p.y); }   // v7：峰頂只留小溫度字，名稱交給資訊帶
+    if (reveal >= 1) { ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.beginPath(); ctx.arc(sx, sy, 7, 0, 7); ctx.fill(); ctx.strokeStyle = `rgba(${inkS},1)`; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(sx - 5, sy); ctx.lineTo(sx + 5, sy); ctx.moveTo(sx, sy - 5); ctx.lineTo(sx, sy + 5); ctx.stroke(); }
+    ctx.fillStyle = `rgba(${inkS},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    hud(S);
+  }
+
+  function hud(S) {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">一口鞍地</span>\n<span class="dim">TWO HEAT SOURCES · ONE SADDLE</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">粗線經過鞍點\n兩座山在這裡分開</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${OUT}</span> °C <span class="dim">室外</span>   <span class="big">${CORE}</span> °C <span class="dim">Pi 核心</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬讀值</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup();
+  if (EINK) { if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200); draw(1); }
+  else {
+    // 網頁版：等溫線由外而內一條條浮現（每 0.6 秒一條）
+    let k = 0; const step = () => { k++; draw(Math.min(1, k / 6)); if (k < 6) setTimeout(step, 600); }; step();
+    let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(1); }, 200); });
+  }
+})();
+</script>
+</body>
+</html>

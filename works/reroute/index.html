@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>空谷改道｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：從左側入口在地形上算出最短路徑樹，上千條路疊成粗細分明的河網，從南北兩側繞過中央的空谷流向三個出口；出口的權重來自待辦、未讀信、行事曆時數，空谷大小來自記憶體占用。另有白底電子紙靜態版。像水系圖、葉脈、inconvergent 的生成結構、地圖測繪。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <canvas id="o"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 合成資料（取自 GPT repo fixture.json），不是即時資料 -->
+<script type="application/json" id="data">{"date":"2026-12-08","time":"02:44","pi":{"memory_pct":28},"tasks":{"todo":28},"simulated_daily":{"steps":3840,"calendar_hours":6.5,"mail_unread":17}}</script>
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  // 模式用 #eink 切換（Artifact 不傳查詢字串）；?mode=eink 給本機預覽用
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const D = JSON.parse(document.getElementById('data').textContent);
+  // ?todo=&mail=&cal=&steps=&mem= 可換值測
+  const num = (k, v) => +(Q.get(k) ?? v);
+  const todo = num('todo', D.tasks.todo), mail = num('mail', D.simulated_daily.mail_unread);
+  const cal = num('cal', D.simulated_daily.calendar_hours), steps = num('steps', D.simulated_daily.steps);
+  const mem = num('mem', D.pi.memory_pct);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // ---------- 決定性亂數 ----------
+  const mulberry = (a) => () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const rnd = mulberry(Math.round(todo * 131 + mail * 977 + cal * 7919 + steps));
+  // 平滑值噪聲（只用來長出空谷的輪廓）
+  const vn = (() => { const r = mulberry(91), g = new Float32Array(64 * 64).map(() => r());
+    const s = (t) => t * t * (3 - 2 * t);
+    return (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = s(x - xi), fy = s(y - yi);
+      const at = (i, j) => g[((j & 63) << 6) | (i & 63)];
+      return (at(xi, yi) * (1 - fx) + at(xi + 1, yi) * fx) * (1 - fy) + (at(xi, yi + 1) * (1 - fx) + at(xi + 1, yi + 1) * fx) * fy; }; })();
+
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  const ov = document.getElementById('o'), octx = ov.getContext('2d');
+  const TOP = 62, FB = 90, S = 2, TERR = 0.5;                     // 模擬格 = 2 CSS px
+  let W, H, DPR, GW, GH, trail, tmp, pull, wall, terr, img, idata, dens, ax, ay, ah, age, lx, ly, N, inlet, outs, valley;
+
+  function setup() {
+    if (EINK) { W = 1200; H = 760; DPR = 2; } else { W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2); }
+    for (const c of [cv, ov]) { c.width = W * DPR; c.height = H * DPR; c.style.width = W + 'px'; c.style.height = H + 'px'; }
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0); octx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    GW = Math.ceil(W / S); GH = Math.ceil(H / S);
+    const n = GW * GH;
+    trail = new Float32Array(n); tmp = new Float32Array(n); pull = new Float32Array(n); wall = new Uint8Array(n); terr = new Float32Array(n);
+    // 畫面用 CSS 像素解析度的密度圖，再用曲線映射灰階（主幹不死黑、細絲留中灰）
+    img = document.createElement('canvas'); img.width = W; img.height = H;
+    idata = img.getContext('2d').createImageData(W, H); dens = new Float32Array(W * H);
+    // 入口在左、三個出口在右；出口拉力＝資料
+    const fy0 = TOP + 30, fy1 = H - FB - 30;
+    inlet = { x: W * 0.07, y: (fy0 + fy1) / 2 };
+    outs = [
+      { n: 1, id: '待辦', v: todo, u: '', w: clamp(todo / 30, 0.15, 2), x: W * 0.9, y: fy0 + (fy1 - fy0) * 0.16 },
+      { n: 2, id: '未讀信', v: mail, u: '', w: clamp(mail / 30, 0.15, 2), x: W * 0.91, y: fy0 + (fy1 - fy0) * 0.55 },
+      { n: 3, id: '行事曆', v: cal, u: ' h', w: clamp(cal / 8, 0.15, 2), x: W * 0.88, y: fy0 + (fy1 - fy0) * 0.88 },
+    ];
+    // 空谷：中央一塊不能走的地；大小隨記憶體占用（越滿越大），輪廓由噪聲長
+    valley = { x: W * 0.52, y: (fy0 + fy1) / 2, r: Math.min(W, H) * (0.12 + 0.16 * clamp(mem / 100, 0, 1)) };
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+      const x = i * S, y = j * S, k = j * GW + i;
+      const dx = (x - valley.x) / (valley.r * 1.35), dy = (y - valley.y) / valley.r;
+      const rr = Math.hypot(dx, dy) - 0.32 * (vn(x * 0.012, y * 0.012) - 0.5) - 0.12 * (vn(x * 0.04 + 9, y * 0.04) - 0.5);
+      // 四周留 22px 斥力帶，軌跡不貼死邊線
+      wall[k] = (rr < 1 || y < TOP + 22 || y > H - FB - 22 || x < 12 || x > W - 12) ? 1 : 0;
+      // 拉力：朝出口的位能（遠處的平緩坡，加上出口附近的井）
+      let p = 0;
+      for (const o of outs) { const d = Math.hypot(x - o.x, y - o.y); p += o.w * (1 / (1 + d / (W * 0.35)) + 2.5 * Math.exp(-d / 90)); }   // 後項：出口附近的井，路收束進十字
+      // 再疊一層地形：低頻噪聲的谷與脊，路才會蜿蜒、分岔，不是貼著空谷邊走
+      terr[k] = 0.6 * vn(x * 0.006, y * 0.006) + 0.4 * vn(x * 0.02 + 5, y * 0.02 + 3);
+      pull[k] = p + TERR * terr[k] + 0.35 * x / W;   // 最後一項：穩定的向右漂移
+
+    }
+    // 代理：數量隨步數（走得越多、越密）
+    N = Math.round((0.5 + clamp(steps / 10000, 0, 1.2)) * (EINK ? 18000 : Math.min(18000, W * H / 50)));
+    ax = new Float32Array(N); ay = new Float32Array(N); ah = new Float32Array(N); age = new Float32Array(N);
+    lx = new Float32Array(N); ly = new Float32Array(N);
+    drawOverlay(); writeHud();
+  }
+  function spawn(i, scatter) {
+    const a = (rnd() - 0.5) * 1.6;
+    // 入口是一個小圓盤（不是一條直線，否則出發處有垂直硬邊）
+    const ra = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * 9;
+    ax[i] = inlet.x / S + Math.cos(ra) * rr; ay[i] = inlet.y / S + Math.sin(ra) * rr;
+    ah[i] = a; age[i] = scatter ? Math.floor(rnd() * 900) : 0;
+    if (scatter) { const d = rnd() * GW * 0.9; ax[i] += Math.cos(a) * d; ay[i] += Math.sin(a) * d * 0.5; if (wall[(ay[i] | 0) * GW + (ax[i] | 0)]) { ax[i] = inlet.x / S; ay[i] = inlet.y / S; } }
+    lx[i] = ax[i]; ly[i] = ay[i];
+  }
+
+  // ---------- 最短路徑樹：從入口在地形成本上跑 Dijkstra，再從上千個終點沿父節點回溯，疊出流量（像河網） ----------
+  // （12-20 20 時輪起取代 Physarum：單入口的代理一定塌成一兩條粗管）
+  const SA = 0, RA = 0, SO = 0, SO2 = 0, DEP = 0, PULLW = 0, TCAP = 0;   // 舊讀數欄位，保留給 HUD
+  let par, flow, cost;
+  function buildTree() {
+    const n = GW * GH; cost = new Float32Array(n).fill(Infinity); par = new Int32Array(n).fill(-1); flow = new Float32Array(n);
+    // 每格的走路成本：地形高的地方貴（谷底便宜），離空谷越近越貴一點，牆不能走
+    const step = new Float32Array(n);
+    // 每格再乘一點隨機粗糙度，打破 8 方向格子的 45° 直線感
+    for (let k = 0; k < n; k++) step[k] = wall[k] ? Infinity : (1 + 6 * terr[k] * terr[k]) * (0.55 + 0.9 * rnd()) * ((((k / GW) | 0) * S < valley.y) ? 0.8 : 1);   // 空谷北側略便宜，路才會兩邊都走
+    // 二元堆積
+    const hk = new Int32Array(n * 4), hv = new Float32Array(n * 4); let hs = 0;
+    const push = (k, v) => { let i = hs++; hk[i] = k; hv[i] = v; while (i > 0) { const p = (i - 1) >> 1; if (hv[p] <= hv[i]) break; [hk[p], hk[i]] = [hk[i], hk[p]]; [hv[p], hv[i]] = [hv[i], hv[p]]; i = p; } };
+    const pop = () => { const k = hk[0]; hs--; hk[0] = hk[hs]; hv[0] = hv[hs]; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < hs && hv[l] < hv[m]) m = l; if (r < hs && hv[r] < hv[m]) m = r; if (m === i) break; [hk[m], hk[i]] = [hk[i], hk[m]]; [hv[m], hv[i]] = [hv[i], hv[m]]; i = m; } return k; };
+    const s = ((inlet.y / S) | 0) * GW + ((inlet.x / S) | 0); cost[s] = 0; push(s, 0);
+    const DX = [1, -1, 0, 0, 1, 1, -1, -1], DY = [0, 0, 1, -1, 1, -1, 1, -1], DL = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414];
+    while (hs) {
+      const k = pop(), c = cost[k]; if (hs > n * 4 - 9) break;
+      const x = k % GW, y = (k / GW) | 0;
+      for (let d = 0; d < 8; d++) {
+        const nx = x + DX[d], ny = y + DY[d]; if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
+        const q = ny * GW + nx, nc = c + DL[d] * (step[k] + step[q]) / 2;
+        if (nc < cost[q]) { cost[q] = nc; par[q] = k; push(q, nc); }
+      }
+    }
+    // 終點：一半撒在全場（長出細支），一半依資料權重撒在三個出口附近（主河道）
+    const NT = Math.round(1500 + 2500 * clamp(steps / 10000, 0, 1.2)), wsum = outs.reduce((a, o) => a + o.w, 0);
+    for (let t = 0; t < NT; t++) {
+      let x, y;
+      if (t % 2) { x = rnd() * W; y = TOP + rnd() * (H - TOP - FB); }
+      else { let r = rnd() * wsum, o = outs[0]; for (const q of outs) { r -= q.w; if (r <= 0) { o = q; break; } } const a = rnd() * 6.283, rr = Math.sqrt(rnd()) * 40; x = o.x + Math.cos(a) * rr; y = o.y + Math.sin(a) * rr; }
+      let k = ((y / S) | 0) * GW + ((x / S) | 0);
+      if (k < 0 || k >= n || !isFinite(cost[k])) continue;
+      while (k >= 0) { flow[k] += 1; k = par[k]; }
+    }
+    // 三個出口本身也各回溯一次並加權，保證主幹接到十字中心
+    for (const o of outs) { let k = ((o.y / S) | 0) * GW + ((o.x / S) | 0); const w = NT * 0.08 * o.w; while (k >= 0) { flow[k] += w; k = par[k]; } }
+  }
+  // 畫：每格連到父節點一段，線寬與深淺隨 log(流量)；流量 1 的毛細只畫極淡細線
+  function drawTree() {
+    ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fillRect(0, 0, W, H);
+    let mx = 1; for (let k = 0; k < flow.length; k++) if (flow[k] > mx) mx = flow[k];
+    const LM = Math.log1p(mx), bins = [];
+    for (let b = 0; b < 12; b++) bins.push(new Path2D());
+    for (let k = 0; k < flow.length; k++) {
+      const f = flow[k]; if (f < 1 || par[k] < 0) continue;
+      const b = Math.min(11, Math.floor(Math.log1p(f) / LM * 12)), p = par[k];
+      bins[b].moveTo((k % GW) * S + 1, ((k / GW) | 0) * S + 1); bins[b].lineTo((p % GW) * S + 1, ((p / GW) | 0) * S + 1);
+    }
+    ctx.lineCap = 'round';
+    if (!EINK) {   // 網頁版：粗的幾級先疊一層模糊底光，主幹的格子鋸齒被柔化
+      ctx.filter = 'blur(3px)';
+      for (let b = 6; b < 12; b++) { const t = (b + 1) / 12; ctx.lineWidth = 2 + 7 * t * t; ctx.strokeStyle = `rgba(170,200,190,${0.08 + 0.18 * t})`; ctx.stroke(bins[b]); }
+      ctx.filter = 'none';
+    }
+    for (let b = 0; b < 12; b++) {
+      const t = (b + 1) / 12;
+      ctx.lineWidth = 0.35 + 4.2 * t * t;
+      ctx.strokeStyle = EINK ? `rgba(0,0,0,${0.18 + 0.8 * t})` : `rgba(220,230,224,${0.3 + 0.6 * Math.sqrt(t)})`;   // 網頁版中階支流提亮（Gemini 路徑樹 #1）
+      ctx.stroke(bins[b]);
+    }
+  }
+
+  function drawOverlay() {
+    octx.clearRect(0, 0, W, H);
+    const ink = EINK ? 'rgba(0,0,0,' : 'rgba(226,232,228,', bg = EINK ? '#fff' : '#050607';
+    const mono = (p) => `${p}px Consolas, Menlo, monospace`;
+    // 地形等高微紋：極淡點，鋪在底下
+    octx.fillStyle = ink + (EINK ? '0.16)' : '0.1)');
+    for (let j = 2; j < GH - 2; j++) for (let i = 2; i < GW - 2; i++) {
+      const k = j * GW + i;
+      if (wall[k]) continue;
+      if (Math.floor(terr[k] * 14) !== Math.floor(terr[k + 1] * 14) || Math.floor(terr[k] * 14) !== Math.floor(terr[k + GW] * 14)) octx.fillRect(i * S, j * S, 1, 1);
+    }
+    octx.fillStyle = bg; octx.fillRect(0, 0, W, TOP); octx.fillRect(0, H - FB, W, FB);
+    octx.strokeStyle = ink + '0.5)'; octx.lineWidth = 0.6;
+    octx.beginPath(); octx.moveTo(0, TOP + 0.5); octx.lineTo(W, TOP + 0.5); octx.moveTo(0, H - FB + 0.5); octx.lineTo(W, H - FB + 0.5); octx.stroke();
+    // 空谷：邊緣一圈朝外的細刻度（每 3°，每 30° 長刻度）
+    octx.strokeStyle = ink + (EINK ? '0.75)' : '0.5)'); octx.lineWidth = 0.7; octx.beginPath();
+    for (let a = 0; a < 360; a += 3) {
+      const t = a * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+      let r = 4; while (r < valley.r * 2.2) { const x = valley.x + c * r, y = valley.y + s * r; if (!wall[((y / S) | 0) * GW + ((x / S) | 0)]) break; r += 1; }
+      const len = a % 30 === 0 ? 9 : 4, x0 = valley.x + c * (r - 2), y0 = valley.y + s * (r - 2);
+      octx.moveTo(x0, y0); octx.lineTo(x0 - c * len, y0 - s * len);
+    }
+    octx.stroke();
+    octx.font = mono(10); octx.textAlign = 'center';
+    octx.fillStyle = ink + '0.7)'; octx.fillText('空谷', valley.x, valley.y - 4);
+    octx.fillStyle = ink + '0.45)'; octx.fillText(`記憶體 ${mem}%  r ${Math.round(valley.r)}`, valley.x, valley.y + 10);
+    octx.textAlign = 'left';
+    // 入口、出口：細十字＋小編號，數值移到下方資訊帶
+    const mark = (x, y, tag) => { octx.strokeStyle = ink + '0.9)'; octx.lineWidth = 0.8; octx.beginPath();
+      octx.moveTo(x - 5, y); octx.lineTo(x + 5, y); octx.moveTo(x, y - 5); octx.lineTo(x, y + 5);
+      octx.moveTo(x + 9, y); octx.arc(x, y, 9, 0, Math.PI * 2); octx.stroke();
+      octx.font = mono(10); octx.fillStyle = bg; const w = octx.measureText(tag).width;
+      octx.fillRect(x + 12, y - 21, w + 4, 12); octx.fillStyle = ink + '1)'; octx.fillText(tag, x + 14, y - 11); };
+    mark(inlet.x, inlet.y, 'IN');
+    for (const o of outs) mark(o.x, o.y, String(o.n));
+    // 底部尺
+    const y = H - 14; octx.strokeStyle = ink + (EINK ? '0.8)' : '0.45)'); octx.lineWidth = 1; octx.beginPath();
+    octx.moveTo(24, y + 0.5); octx.lineTo(W - 24, y + 0.5);
+    for (let x = 24; x <= W - 24; x += 10) { octx.moveTo(x + 0.5, y); octx.lineTo(x + 0.5, y - ((x - 24) % 100 ? 3 : 7)); }
+    octx.stroke(); octx.fillStyle = ink + (EINK ? '0.9)' : '0.55)'); octx.font = mono(10);
+    for (let x = 24, k = 0; x <= W - 24; x += 100, k++) octx.fillText(String(k * 100).padStart(4, '0'), x + 2, y - 10);
+  }
+
+  let T = 0;
+  function writeHud() {
+    const $ = (id) => document.getElementById(id);
+    $('tl').style.cssText = 'left:24px;top:22px';
+    $('tl').innerHTML = '<span class="title">空谷改道</span>\n<span class="dim">REROUTE AROUND THE EMPTY VALLEY</span>';
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('bl').style.cssText = 'left:24px;bottom:50px';
+    const f = (o) => `[${o.n}] ${o.id} ${o.v}${o.u} <span class="dim">拉力 ${o.w.toFixed(2)}</span>`;
+    $('bl').innerHTML = `<span style="font-size:26px;line-height:1;letter-spacing:-0.02em">${steps}</span> 步  [IN] <span class="dim">→ 終點 ${Math.round(1500 + 2500 * clamp(steps / 10000, 0, 1.2))}</span>    ${f(outs[0])}\n${f(outs[1])}    ${f(outs[2])}`;
+    $('br').style.cssText = 'right:24px;bottom:50px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬快照 ${D.date} ${D.time}</span>\n<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+    readout();
+  }
+  function readout() {
+    document.getElementById('tr').innerHTML = `<span class="dim">SHORTEST-PATH TREE · DIJKSTRA 8-NEIGHBOUR\nCOST = 1 + 6·terrain²   GRID ${GW}×${GH}\nFLOW = Σ back-traced paths   WIDTH ∝ log flow</span>`;
+  }
+
+  setup();
+  if (EINK && innerWidth < 1200) document.getElementById('stage').style.zoom = String(innerWidth / 1200);
+  buildTree(); drawTree(); readout();
+  if (!EINK) { let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); buildTree(); drawTree(); }, 200); }); }
+})();
+</script>
+</body>
+</html>

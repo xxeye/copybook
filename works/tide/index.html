@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>潮面｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：七天的睡眠和氣溫各用三階諧波接成連續的潮，推動滿版細線；線擠成黑、拉開成白。白底電子紙版與暗底網頁版。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 模擬讀值（GPT repo rounds/14-harmonic 的合成資料：七天睡眠、七天氣溫），不是即時資料 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const $ = id => document.getElementById(id);
+  // 七個數字，用逗號分開；格式不對就用預設
+  const list = (k, d, lo, hi) => {
+    const v = (Q.get(k) || '').split(',').map(Number).filter(isFinite);
+    return v.length === 7 ? v.map(x => clamp(x, lo, hi)) : d;
+  };
+  const SLEEP = list('sleep', [6.2, 7.5, 5.8, 8.1, 7.0, 6.4, 9.0], 0, 14);
+  const TEMP = list('temp', [18, 21, 24, 22, 19, 17, 20], -10, 40);
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const TOP = 62, FB = 90;
+  let W, H, FH, DPR = 1;
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    DPR = EINK ? 2 : Math.min(2, devicePixelRatio || 1);
+    cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  // 七個樣本做離散傅立葉，只留到第三階，得到一條週期曲線；回傳 -1..1（以七天裡的最大偏離為 1）
+  function wave(v) {
+    const n = 7, m = v.reduce((s, x) => s + x, 0) / n, A = [], B = [];
+    for (let h = 1; h <= 3; h++) {
+      let a = 0, b = 0;
+      for (let i = 0; i < n; i++) { a += v[i] * Math.cos(2 * Math.PI * h * i / n); b += v[i] * Math.sin(2 * Math.PI * h * i / n); }
+      A.push(2 * a / n); B.push(2 * b / n);
+    }
+    const dev = Math.max(...v.map(x => Math.abs(x - m))) || 1;
+    return t => { let s = 0; for (let h = 1; h <= 3; h++) s += A[h - 1] * Math.cos(2 * Math.PI * h * t / n) + B[h - 1] * Math.sin(2 * Math.PI * h * t / n); return s / dev; };
+  }
+
+  function draw() {
+    const ink = EINK ? [0, 0, 0] : [222, 234, 230], inkS = ink.join(','), bg = EINK ? '#fff' : '#050607';
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    const fS = wave(SLEEP), fT = wave(TEMP), R = rng(1414);
+    // v2：直接扭曲線距。每條線的位置＝u＋α·sin(2πu)/2π·c，線距比例＝1＋α·cos(2πu)·c，最多差十幾倍
+    // c 上半跟睡眠、下半跟氣溫（中間平滑換手）；線不會交叉
+    // v3：變形改成 u＋α·sin(πu)/π·c（只有上下緣固定，中間沒有不動的線）；上半 c＝睡眠、下半 c＝負的氣溫
+    // 線少一點（64 條）留白；線越擠畫得越粗，像木刻的刀痕
+    // v4：變形範圍往畫框外延伸 15%（上下緣不再固定擠死），畫框裁掉；84 條裡約 64 條在框內
+    // v5：四周留白放大、線減到 70 條
+    // v8：回到 v3 的滿版（左右 5%、64 條在框內），只保留延伸到框外＋上下淡出、併路徑去鋸齒
+    const fy0 = TOP + FH * 0.05, fy1 = TOP + FH * 0.95, ext = (fy1 - fy0) * 0.15;
+    const N = 84, x0 = W * 0.05, x1 = W * 0.95, y0 = fy0 - ext, y1 = fy1 + ext, AL = 0.9;
+    // v7：不要矩形框（不裁切），改成上下、左右兩端淡出
+    ctx.save();
+    const sm = u => { const q = clamp((u - 0.3) / 0.4, 0, 1); return q * q * (3 - 2 * q); };
+    const pos = (u, t) => { const s = sm(u), c = clamp(fS(t) * (1 - s) - fT(t) * s, -1, 1); return y0 + (y1 - y0) * (u + AL * Math.sin(Math.PI * u) / Math.PI * c); };
+    const base = (y1 - y0) / (N - 1);
+    ctx.strokeStyle = `rgba(${inkS},0.92)`; ctx.lineCap = 'round';
+    for (let k = 0; k < N; k++) {
+      const u = k / (N - 1), ph = R() * 6.28, du = 0.5 / (N - 1);
+      let px = null, py = null, pk = -1;
+      const xs = x0 - 999, xe = x1 + 999;
+      // v5：每 1px 取一點，緩坡比較順
+      for (let x = x0; x <= x1; x += 1) {
+        const t = (x - x0) / (x1 - x0) * 7;
+        const y = pos(u, t) + 0.4 * Math.sin(x * 0.05 + ph);
+        // 局部線距（相鄰兩條的距離）除以平均線距：越擠越粗
+        const sp = (pos(Math.min(1, u + du), t) - pos(Math.max(0, u - du), t)) / (2 * du * (N - 1)) / base;
+        // v4：每天的樣本位置在所有線上留一道 3px 白縫，七道直縫就是七天
+        // v6：拿掉白縫（盲評看成摺痕）；寬度量化成 0.25 一檔，同一檔的連續段併成一條路徑畫，接頭不再鋸齒
+        const lw = Math.round(clamp(1.1 / Math.max(sp, 0.05), 0.75, 3.5) * 4) / 4;
+        // v7：每條線兩端各自長短（像刻刀起落），端點、上下緣淡出；擠到太密的段不畫，留成白色浪尖
+        const ex = Math.min(x - xs, xe - x) / 60, ey = Math.min(y - fy0, fy1 - y) / 40;
+        const al = Math.round(clamp(Math.min(ex, ey), 0, 1) * 4) / 4, on = al > 0;
+        const key = on ? lw * 10 + al : -1;
+        if (key !== pk) { if (pk > 0) { ctx.lineTo(x, y); ctx.stroke(); } if (on) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineWidth = lw; ctx.globalAlpha = al; } pk = key; }
+        else if (on) ctx.lineTo(x, y);
+        px = x; py = y;
+      }
+      if (pk > 0) ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+    // 七天的樣本位置：框下方一排小點
+    ctx.fillStyle = `rgba(${inkS},0.8)`;
+    for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.arc(x0 + (x1 - x0) * i / 7, fy1 + 14, 2.2, 0, 6.29); ctx.fill(); }
+    ctx.fillStyle = `rgba(${inkS},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    hud();
+  }
+
+  function hud() {
+    const mS = SLEEP.reduce((s, x) => s + x, 0) / 7, mT = TEMP.reduce((s, x) => s + x, 0) / 7;
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">潮面</span>
+<span class="dim">TIDE · SEVEN DAYS</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">上半是七天的睡眠，下半是七天的氣溫
+線擠在一起變黑，拉開變白</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${mS.toFixed(1)}</span> <span class="dim">小時平均睡眠</span>   <span class="big">${mT.toFixed(1)}</span> <span class="dim">°C 平均氣溫</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬讀值</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup();
+  if (EINK && innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200);
+  draw();
+  if (!EINK) { let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(); }, 200); }); }
+})();
+</script>
+</body>
+</html>

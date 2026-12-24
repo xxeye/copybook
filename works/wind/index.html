@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>風穿過數字｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：上萬條粒子流線在深色畫面上流動，兩個大數字（風扇轉速、室外溫度）是障礙物，流線繞著字形走，數值決定兩個旋渦的強度。另有白底灰階的電子紙靜態版。像流場藝術、旋度噪聲平流、科幻儀表讀數。">
+<style>
+  html, body { margin: 0; height: 100%; background: #07090a; color: #d6e0da; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  canvas { position: absolute; inset: 0; display: block; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  .hud { text-shadow: 0 0 3px #07090a, 0 0 2px #07090a, 0 0 1px #07090a; }
+  body.eink .hud { font-size: 12px; text-shadow: 0 0 3px #fff, 0 0 2px #fff, 0 0 2px #fff, 0 0 1px #fff; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  #lab1, #lab2 { background: #07090a; padding: 3px 7px; }
+  body.eink #lab1, body.eink #lab2 { background: #fff; outline: 1px solid #111; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <canvas id="o"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+  <div class="hud" id="lab1"></div>
+  <div class="hud" id="lab2"></div>
+</div>
+<!-- 合成資料（取自 GPT repo fixture.json），不是即時資料 -->
+<script type="application/json" id="data">{"date":"2026-12-08","time":"02:44","weather":{"location":"板橋","temperature_c":22},"pi":{"fan_rpm":2800}}</script>
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  // 模式用 #eink 切換（Artifact 不傳查詢字串）；?mode=eink 給本機預覽用
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const D = JSON.parse(document.getElementById('data').textContent);
+  const rpm = +(Q.get('rpm') ?? D.pi.fan_rpm);
+  const temp = +(Q.get('temp') ?? D.weather.temperature_c);
+
+  // ---------- 決定性亂數與 Perlin 噪聲 ----------
+  const mulberry = (a) => () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const seed = Math.round(rpm * 31 + temp * 1009);
+  const perm = new Uint8Array(512);
+  { const r = mulberry(seed); const p = [...Array(256).keys()]; for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) perm[i] = p[i & 255]; }
+  const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  const lerp = (a, b, t) => a + t * (b - a);
+  const grad = (h, x, y, z) => { h &= 15; const u = h < 8 ? x : y, v = h < 4 ? y : (h === 12 || h === 14 ? x : z); return ((h & 1) ? -u : u) + ((h & 2) ? -v : v); };
+  function noise(x, y, z) {
+    const fx = Math.floor(x), fy = Math.floor(y), fz = Math.floor(z);
+    const X = fx & 255, Y = fy & 255, Z = fz & 255; x -= fx; y -= fy; z -= fz;
+    const u = fade(x), v = fade(y), w = fade(z);
+    const A = perm[X] + Y, AA = perm[A] + Z, AB = perm[A + 1] + Z, B = perm[X + 1] + Y, BA = perm[B] + Z, BB = perm[B + 1] + Z;
+    return lerp(
+      lerp(lerp(grad(perm[AA], x, y, z), grad(perm[BA], x - 1, y, z), u), lerp(grad(perm[AB], x, y - 1, z), grad(perm[BB], x - 1, y - 1, z), u), v),
+      lerp(lerp(grad(perm[AA + 1], x, y, z - 1), grad(perm[BA + 1], x - 1, y, z - 1), u), lerp(grad(perm[AB + 1], x, y - 1, z - 1), grad(perm[BB + 1], x - 1, y - 1, z - 1), u), v), w);
+  }
+
+  // ---------- 版面、障礙物（數字）距離場 ----------
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  const ov = document.getElementById('o'), octx = ov.getContext('2d');
+  const CELL = 4;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  // 資料 → 兩個渦的強度：風扇轉速推左渦（逆時針），溫度推右渦（順時針）
+  const g1 = 0.5 + 2.2 * clamp((rpm - 1000) / 3000, 0, 1.4);
+  const g2 = -(0.5 + 2.2 * clamp(temp / 35, 0, 1.4));
+  let W, H, DPR, GW, GH, psi, vx, vy, raw, ramp, ramp2, owner, hole, nx, ny, L;
+  const FONT = (s) => `300 ${s}px Bahnschrift, "DIN Condensed", "DIN Alternate", "Arial Narrow", sans-serif`;
+
+  function drawNumerals(c, k) {
+    c.font = FONT(L.size * k);
+    try { c.fontStretch = 'semi-condensed'; } catch (e) { /* 舊瀏覽器沒有 fontStretch */ }
+    c.textBaseline = 'alphabetic';
+    c.textAlign = 'left'; c.fillText(L.t1, L.x1 * k, L.y1 * k);
+    c.textAlign = 'right'; c.fillText(L.t2, L.x2 * k, L.y2 * k);
+  }
+  function strokeNumerals(c, style, w) {
+    c.save(); c.font = FONT(L.size); try { c.fontStretch = 'semi-condensed'; } catch (e) {}
+    c.strokeStyle = style; c.lineWidth = w; c.textBaseline = 'alphabetic';
+    c.textAlign = 'left'; c.strokeText(L.t1, L.x1, L.y1);
+    c.textAlign = 'right'; c.strokeText(L.t2, L.x2, L.y2);
+    c.restore();
+  }
+
+  function setup() {
+    if (EINK) { W = 1200; H = 760; DPR = 2; } else { W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2); }
+    for (const c of [cv, ov]) { c.width = W * DPR; c.height = H * DPR; c.style.width = W + 'px'; c.style.height = H + 'px'; }
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0); octx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const size = Math.min(H * 0.36, W * 0.21);
+    L = { size, t1: String(Math.round(rpm)), x1: W * 0.07, y1: H * 0.68, t2: Math.round(temp) + '°', x2: W * 0.93, y2: H * 0.45,
+      v1: { x: W * 0.47, y: H * 0.83, g: g1 }, v2: { x: W * 0.60, y: H * 0.22, g: g2 }, R: Math.min(W, H) * 0.24 };
+    GW = Math.ceil(W / CELL) + 2; GH = Math.ceil(H / CELL) + 2;
+    const n = GW * GH;
+    psi = new Float32Array(n); vx = new Float32Array(n); vy = new Float32Array(n);
+    raw = new Float32Array(n); ramp = new Float32Array(n); nx = new Float32Array(n); ny = new Float32Array(n);
+    ramp2 = new Float32Array(n).fill(1); owner = new Uint8Array(n);
+    // 兩個字的中心（約略：字寬 ≈ 0.5·字高·字數，字身中心在基線上 0.36 字高）
+    L.c1x = L.x1 + L.size * 0.27 * L.t1.length; L.c1y = L.y1 - L.size * 0.36;
+    L.c2x = L.x2 - L.size * 0.27 * L.t2.length; L.c2y = L.y2 - L.size * 0.36;
+    buildMask();
+    drawOverlay();
+    writeHud();
+  }
+
+  function buildMask() {
+    const m = document.createElement('canvas'); m.width = GW; m.height = GH;
+    const c = m.getContext('2d'); c.fillStyle = '#fff'; drawNumerals(c, 1 / CELL);
+    const a = c.getImageData(0, 0, GW, GH).data, INF = 1e9;
+    for (let i = 0; i < GW * GH; i++) raw[i] = a[i * 4 + 3] > 90 ? 0 : INF;
+    // 字的內洞（0、8 的圈內）從外圍走不到，當成字身，免得流線困在洞裡打轉
+    { const seen = new Uint8Array(GW * GH), q = [];
+      for (let x = 0; x < GW; x++) q.push(x, (GH - 1) * GW + x);
+      for (let y = 0; y < GH; y++) q.push(y * GW, y * GW + GW - 1);
+      while (q.length) { const i = q.pop(); if (seen[i] || raw[i] === 0) continue; seen[i] = 1;
+        const x = i % GW; if (x > 0) q.push(i - 1); if (x < GW - 1) q.push(i + 1); if (i >= GW) q.push(i - GW); if (i < GW * (GH - 1)) q.push(i + GW); }
+      // 試過把內洞當字身：0、8 變實心色塊、讀不出數字（12-20）。保留內洞形狀，只記下來不讓粒子進去
+      hole = new Uint8Array(GW * GH); for (let i = 0; i < GW * GH; i++) hole[i] = !seen[i] && raw[i] !== 0 ? 1 : 0; }
+    const s2 = Math.SQRT2;
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+      const i = y * GW + x; let d = raw[i]; if (d === 0) continue;
+      if (x > 0) d = Math.min(d, raw[i - 1] + 1);
+      if (y > 0) { d = Math.min(d, raw[i - GW] + 1); if (x > 0) d = Math.min(d, raw[i - GW - 1] + s2); if (x < GW - 1) d = Math.min(d, raw[i - GW + 1] + s2); }
+      raw[i] = d;
+    }
+    for (let y = GH - 1; y >= 0; y--) for (let x = GW - 1; x >= 0; x--) {
+      const i = y * GW + x; let d = raw[i]; if (d === 0) continue;
+      if (x < GW - 1) d = Math.min(d, raw[i + 1] + 1);
+      if (y < GH - 1) { d = Math.min(d, raw[i + GW] + 1); if (x < GW - 1) d = Math.min(d, raw[i + GW + 1] + s2); if (x > 0) d = Math.min(d, raw[i + GW - 1] + s2); }
+      raw[i] = d;
+    }
+    const d0 = 7, d2 = Math.max(4, L.size * 0.05 / CELL);
+    const sm = (r) => r >= 1 ? 1 : r <= 0 ? 0 : (15 / 8) * r - (10 / 8) * r ** 3 + (3 / 8) * r ** 5;
+    for (let y = 1; y < GH - 1; y++) for (let x = 1; x < GW - 1; x++) {
+      const i = y * GW + x, r = raw[i] / d0;
+      ramp[i] = sm(r);
+      ramp2[i] = sm(raw[i] / d2);
+      const wx = x * CELL, wy = y * CELL;
+      owner[i] = Math.hypot(wx - L.c1x, (wy - L.c1y) * 1.6) < Math.hypot(wx - L.c2x, (wy - L.c2y) * 1.6) ? 1 : 2;
+      const gx = raw[i + 1] - raw[i - 1], gy = raw[i + GW] - raw[i - GW], gl = Math.hypot(gx, gy) || 1;
+      nx[i] = gx / gl; ny[i] = gy / gl;
+    }
+  }
+
+  // 流函數 ψ = U·y + A·fbm + Σ Γ·R·e^(−r²/R²)；速度 v = (∂ψ/∂y, −∂ψ/∂x)，天然無散度
+  const U = 1.05, NS = 0.0019, NA = 0.85 / NS;
+  function field(t) {
+    const { v1, v2, R } = L, R2 = R * R;
+    for (let y = 0; y < GH; y++) {
+      const wy = y * CELL;
+      for (let x = 0; x < GW; x++) {
+        const wx = x * CELL;
+        let p = U * wy + NA * (noise(wx * NS, wy * NS, t) + 0.45 * noise(wx * NS * 2.3, wy * NS * 2.3, t * 1.6 + 7.1));
+        let dx = wx - v1.x, dy = wy - v1.y; p += v1.g * R * Math.exp(-(dx * dx + dy * dy) / R2);
+        dx = wx - v2.x; dy = wy - v2.y; p += v2.g * R * Math.exp(-(dx * dx + dy * dy) / R2);
+        psi[y * GW + x] = p;
+      }
+    }
+    // 字形邊界：ψ 在字上收斂成該字的參考值（Bridson 2007 的 ramp），流線沿字形切線滑過、不穿入
+    const ref = (gx, gy) => psi[clamp(gy | 0, 0, GH - 1) * GW + clamp(gx | 0, 0, GW - 1)];
+    const pc1 = ref(L.c1x / CELL, L.c1y / CELL), pc2 = ref(L.c2x / CELL, L.c2y / CELL);
+    for (let i = 0; i < psi.length; i++) {
+      const r = ramp2[i]; if (r >= 1) continue;
+      const pc = owner[i] === 1 ? pc1 : pc2;
+      psi[i] = r * (psi[i] - pc) + pc;
+    }
+    for (let y = 1; y < GH - 1; y++) for (let x = 1; x < GW - 1; x++) {
+      const i = y * GW + x;
+      vx[i] = (psi[i + GW] - psi[i - GW]) / (2 * CELL);
+      vy[i] = -(psi[i + 1] - psi[i - 1]) / (2 * CELL);
+    }
+  }
+
+  // 取樣：雙線性內插速度；靠近數字時去掉朝內的分量，讓流線貼著字形滑過
+  const out = { x: 0, y: 0, inside: false };
+  function velocity(px, py) {
+    const gx = px / CELL, gy = py / CELL, x0 = gx | 0, y0 = gy | 0;
+    if (x0 < 1 || y0 < 1 || x0 >= GW - 2 || y0 >= GH - 2) { out.inside = true; return out; }
+    const fx = gx - x0, fy = gy - y0, i = y0 * GW + x0;
+    const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+    let u = vx[i] * w00 + vx[i + 1] * w10 + vx[i + GW] * w01 + vx[i + GW + 1] * w11;
+    let v = vy[i] * w00 + vy[i + 1] * w10 + vy[i + GW] * w01 + vy[i + GW + 1] * w11;
+    const j = (y0 + (fy > 0.5)) * GW + x0 + (fx > 0.5);
+    out.inside = raw[j] < 0.6;
+    const r = ramp[j];
+    if (r < 1) {
+      const dn = u * nx[j] + v * ny[j];
+      if (dn < 0) { u -= dn * (1 - r) * nx[j]; v -= dn * (1 - r) * ny[j]; }
+    }
+    const sp = Math.hypot(u, v), MAX = 3.2;
+    if (sp > MAX) { u *= MAX / sp; v *= MAX / sp; }
+    out.x = u; out.y = v; return out;
+  }
+
+  // ---------- 疊加層：刻度、渦心十字 ----------
+  function drawOverlay() {
+    octx.clearRect(0, 0, W, H);
+    const ink = EINK ? 'rgba(0,0,0,' : 'rgba(214,224,218,';
+    // 上下資訊帶：實底蓋住流場，文字不和流線打架（下帶 90px，字不壓到流場）
+    const FB = 90;
+    octx.fillStyle = EINK ? '#fff' : '#07090a';
+    octx.fillRect(0, 0, W, 62); octx.fillRect(0, H - FB, W, FB);
+    octx.strokeStyle = ink + '0.5)'; octx.lineWidth = 0.6;
+    octx.beginPath(); octx.moveTo(0, 62.5); octx.lineTo(W, 62.5); octx.moveTo(0, H - FB + 0.5); octx.lineTo(W, H - FB + 0.5); octx.stroke();
+    // 標記畫在流場真正的渦眼（|v| 最小處），不是高斯中心（Gemini #3）
+    const eye = (v) => {
+      let best = Infinity, ex = v.x, ey = v.y;
+      for (let y = v.y - 80; y <= v.y + 80; y += CELL) for (let x = v.x - 80; x <= v.x + 80; x += CELL) {
+        if (y < 62 + 36 || y > H - FB - 36 || x < 36 || x > W - 36) continue;  // 整個標記留在流場內
+        const i = ((y / CELL) | 0) * GW + ((x / CELL) | 0);
+        if (raw[i] < 0.6 || (hole && hole[i])) continue;
+        const s = Math.hypot(vx[i], vy[i]) + Math.hypot(x - v.x, y - v.y) * 1e-4;
+        if (s < best) { best = s; ex = x; ey = y; }
+      }
+      return { x: ex, y: ey, g: v.g };
+    };
+    const e1 = eye(L.v1), e2 = eye(L.v2);
+    L.e1 = e1; L.e2 = e2;
+    // 細引線：數字 → 它推動的渦眼
+    octx.setLineDash([2, 4]); octx.strokeStyle = ink + (EINK ? '0.7)' : '0.5)'); octx.lineWidth = 0.6;
+    octx.beginPath();
+    octx.moveTo(L.x1 + 6, L.y1 + 30); octx.lineTo(e1.x - 22, e1.y);
+    octx.moveTo(L.x2 - 6, L.y2 - L.size * 0.78 - 14); octx.lineTo(e2.x + 22, e2.y);
+    octx.stroke(); octx.setLineDash([]);
+    // 渦眼：1px 十字＋一圈細環＋一段旋向弧與箭頭；旁邊小字 1、2 對到下方圖說
+    for (const [e, n] of [[e1, '1'], [e2, '2']]) {
+      const s = Math.sign(e.g) || 1, R = 22, R2 = R + 7;
+      octx.strokeStyle = ink + (EINK ? '0.9)' : '0.7)'); octx.lineWidth = EINK ? 0.9 : 0.7;
+      octx.beginPath();
+      octx.moveTo(e.x - 6, e.y); octx.lineTo(e.x + 6, e.y); octx.moveTo(e.x, e.y - 6); octx.lineTo(e.x, e.y + 6);
+      octx.moveTo(e.x + R, e.y); octx.arc(e.x, e.y, R, 0, Math.PI * 2);
+      // 旋向：外圈 120° 弧，末端小箭頭
+      const a0 = -Math.PI * 0.75, a1 = a0 - s * Math.PI * 0.66;
+      octx.moveTo(e.x + Math.cos(a0) * R2, e.y + Math.sin(a0) * R2);
+      octx.arc(e.x, e.y, R2, a0, a1, s > 0);
+      const hx = e.x + Math.cos(a1) * R2, hy = e.y + Math.sin(a1) * R2;
+      const tx = Math.sin(a1) * s, ty = -Math.cos(a1) * s;
+      octx.moveTo(hx, hy); octx.lineTo(hx - tx * 5 + Math.cos(a1) * 3, hy - ty * 5 + Math.sin(a1) * 3);
+      octx.moveTo(hx, hy); octx.lineTo(hx - tx * 5 - Math.cos(a1) * 3, hy - ty * 5 - Math.sin(a1) * 3);
+      octx.stroke();
+      octx.font = '10px Consolas, Menlo, monospace';
+      octx.fillStyle = EINK ? '#fff' : '#07090a'; octx.fillRect(e.x + R + 4, e.y - R - 13, 9, 12);
+      octx.fillStyle = ink + '1)'; octx.fillText(n, e.x + R + 5, e.y - R - 3);
+    }
+    // 底部標尺：整數像素、10px 字
+    octx.strokeStyle = ink + (EINK ? '0.8)' : '0.45)'); octx.lineWidth = 1;
+    const y = H - 14;
+    octx.beginPath(); octx.moveTo(24, y + 0.5); octx.lineTo(W - 24, y + 0.5);
+    for (let x = 24; x <= W - 24; x += 10) { const long = (x - 24) % 100 === 0; octx.moveTo(x + 0.5, y); octx.lineTo(x + 0.5, y - (long ? 7 : 3)); }
+    octx.stroke();
+    octx.fillStyle = ink + (EINK ? '0.9)' : '0.55)'); octx.font = '10px Consolas, Menlo, monospace';
+    for (let x = 24, k = 0; x <= W - 24; x += 100, k++) octx.fillText(String(k * 100).padStart(4, '0'), x + 2, y - 10);
+  }
+
+  // ---------- 文字層 ----------
+  const fmt = (v) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2);
+  function writeHud() {
+    const $ = (id) => document.getElementById(id);
+    $('tl').style.cssText = 'left:24px;top:22px';
+    $('tl').innerHTML = '<span class="title">風穿過數字</span>\n<span class="dim">WIND THROUGH NUMERALS</span>';
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = '<span class="dim">CURL-NOISE ADVECTION\nψ = U·y + A·fbm + ΣΓ·R·e^(−r²/R²)\nv = ( ∂ψ/∂y , −∂ψ/∂x )</span>';
+    // 標籤移到下方資訊帶（Gemini #2），流場上只留 ①② 小記號
+    $('lab1').style.display = $('lab2').style.display = 'none';
+    $('br').style.cssText = 'right:24px;bottom:50px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬快照 ${D.date} ${D.time}</span>\n<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+    $('bl').style.cssText = 'left:24px;bottom:50px';
+    updateReadout(0, 0);
+  }
+  function updateReadout(t, n) {
+    const v1 = L.e1 || L.v1, v2 = L.e2 || L.v2;  // 座標報渦眼，跟畫面標記一致
+    document.getElementById('bl').innerHTML =
+      `[1] 風扇轉速 ${D.pi.fan_rpm} RPM  →  Γ₁ ${fmt(v1.g)} <span class="dim">@ (${v1.x | 0}, ${v1.y | 0})</span>\n` +
+      `[2] ${D.weather.location} 室外溫度 ${D.weather.temperature_c} °C  →  Γ₂ ${fmt(v2.g)} <span class="dim">@ (${v2.x | 0}, ${v2.y | 0})</span>`;
+    document.getElementById('tr').innerHTML = `<span class="dim">CURL-NOISE ADVECTION   ${EINK ? `STREAMLINES ${n}` : `PARTICLES ${n}`}   t ${t.toFixed(3)}\nψ = U·y + A·fbm + ΣΓ·R·e^(−r²/R²)\nv = ( ∂ψ/∂y , −∂ψ/∂x )</span>`;
+  }
+
+  // ---------- 電子書版：決定性靜態流線 ----------
+  function drawEink() {
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+    field(0.37); drawOverlay();
+    const r = mulberry(seed ^ 0x9e3779b9), SEEDS = 3400, STEP = 1.6;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (let s = 0; s < SEEDS; s++) {
+      const sx = r() * W, sy = r() * H, len = 70 + r() * 150;
+      const v = velocity(sx, sy); if (v.inside || inHole(sx, sy)) continue;
+      ctx.beginPath();
+      for (const dir of [1, -1]) {
+        let x = sx, y = sy; ctx.moveTo(x, y);
+        for (let k = 0; k < len; k++) {
+          const w = velocity(x, y); if (w.inside || inHole(x, y)) break;
+          x += dir * w.x * STEP; y += dir * w.y * STEP; ctx.lineTo(x, y);
+        }
+      }
+      ctx.strokeStyle = `rgba(14,14,14,${0.28 + r() * 0.3})`; ctx.lineWidth = 0.55 + r() * 0.45; ctx.stroke();
+    }
+    // 數字挖白：細筆畫會被流線一步跨過，最後用白色字身＋白邊蓋掉再描線
+    ctx.save(); ctx.fillStyle = '#fff'; drawNumerals(ctx, 1); ctx.restore();
+    strokeNumerals(ctx, '#fff', 5);
+    ctx.save(); ctx.fillStyle = '#fff'; drawNumerals(ctx, 1); ctx.restore();
+    // 內洞不畫流線後，0、8 只剩白塊讀不出：加 0.9px 黑邊（12-20）
+    strokeNumerals(ctx, 'rgba(0,0,0,0.85)', 0.9);
+    updateReadout(0.37, SEEDS);
+  }
+
+  // ---------- 網頁版：粒子平流＋殘影 ----------
+  let px, py, age, life, N, t = 0, frame = 0;
+  const inHole = (x, y) => !!hole && hole[((y / CELL) | 0) * GW + ((x / CELL) | 0)] === 1;
+  const spawn = (i) => { do { px[i] = Math.random() * W; py[i] = Math.random() * H; } while (inHole(px[i], py[i])); age[i] = 0; life[i] = 50 + Math.random() * 240; };
+  function initParticles() {
+    N = Math.round(Math.min(16000, (W * H) / 70));
+    px = new Float32Array(N); py = new Float32Array(N); age = new Float32Array(N); life = new Float32Array(N);
+    for (let i = 0; i < N; i++) { spawn(i); age[i] = Math.random() * life[i]; }
+    ctx.fillStyle = '#07090a'; ctx.fillRect(0, 0, W, H);
+    field(t);
+    // 預熱：一開頁就有完整流痕
+    for (let k = 0; k < 40; k++) step(k === 39);
+    drawOverlay(); updateReadout(t, N);  // 渦眼用預熱後的場定位；讀數一開頁就是真值（Gemini #3）
+  }
+  function step(draw = true) {
+    ctx.fillStyle = 'rgba(7,9,10,0.045)'; ctx.fillRect(0, 0, W, H);
+    // 依流速平滑分三層（Gemini #2：兩層硬切像遮罩）：亮度來自細線疊密，不是整塊畫白
+    const lay = [new Path2D(), new Path2D(), new Path2D()];
+    for (let i = 0; i < N; i++) {
+      const x0 = px[i], y0 = py[i], v = velocity(x0, y0);
+      if (v.inside || ++age[i] > life[i] || inHole(x0, y0)) { spawn(i); continue; }
+      const x1 = x0 + v.x * 1.5, y1 = y0 + v.y * 1.5;
+      px[i] = x1; py[i] = y1;
+      const sp = Math.hypot(v.x, v.y), k = sp < 0.8 ? 0 : sp < 1.9 ? 1 : 2;
+      // 邊界加抖動，層與層之間不出現一條硬線
+      const p = lay[Math.max(0, Math.min(2, k + (Math.random() < 0.25 ? (Math.random() < 0.5 ? -1 : 1) : 0)))];
+      p.moveTo(x0, y0); p.lineTo(x1, y1);
+    }
+    ctx.strokeStyle = 'rgba(150,166,160,0.16)'; ctx.lineWidth = 0.5; ctx.stroke(lay[0]);
+    ctx.strokeStyle = 'rgba(200,212,206,0.30)'; ctx.lineWidth = 0.6; ctx.stroke(lay[1]);
+    ctx.strokeStyle = 'rgba(240,246,242,0.50)'; ctx.lineWidth = 0.7; ctx.stroke(lay[2]);
+    // 字身是比底色亮一階的平板＋細亮邊：洞保持底色，0、8 讀得出來（全挖成底色時讀不出，12-20）
+    ctx.save(); ctx.fillStyle = '#1a2022'; drawNumerals(ctx, 1); ctx.restore();
+    strokeNumerals(ctx, 'rgba(230,240,234,0.55)', 0.8);
+  }
+  function loop() {
+    frame++; t += 0.0022;
+    if (frame % 3 === 0) field(t);
+    step();
+    if (frame % 15 === 0) updateReadout(t, N);
+    requestAnimationFrame(loop);
+  }
+
+  setup();
+  // 手機看電子書版：整張縮到螢幕寬（畫面本身仍是 1200×760）
+  if (EINK && innerWidth < 1200) document.getElementById('stage').style.zoom = String(innerWidth / 1200);
+  if (EINK) drawEink();
+  else {
+    initParticles(); requestAnimationFrame(loop);
+    let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); initParticles(); }, 200); });
+  }
+})();
+</script>
+</body>
+</html>

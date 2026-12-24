@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>切口｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：一張黑紙上劃了和信件一樣多的刀口，還沒讀的那幾封翻開成白色的縫。白底電子紙版與暗底網頁版。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 模擬讀值（GPT repo rounds/01-cut 的基準：42 封、17 封未讀），不是即時資料 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const $ = id => document.getElementById(id);
+  const num = (k, d) => (Q.get(k) && isFinite(+Q.get(k))) ? +Q.get(k) : d;
+  const TOTAL = Math.round(clamp(num('total', 42), 1, 120));
+  const UNREAD = Math.round(clamp(num('unread', 17), 0, TOTAL));
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const TOP = 62, FB = 90;
+  let W, H, FH, DPR = 1;
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; FH = H - TOP - FB;
+    DPR = EINK ? 2 : Math.min(2, devicePixelRatio || 1);
+    cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  // 固定種子：同樣的數字每次剪出同一張紙
+  function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  function draw() {
+    const ink = EINK ? [0, 0, 0] : [222, 234, 230], inkS = ink.join(','), bg = EINK ? '#fff' : '#050607';
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    const R = rng(4201);
+    // 紙：手剪的長方形，四邊微微不直
+    const pw = Math.min(W * 0.72, FH * 1.3), ph = FH * 0.92, px = W / 2 - pw / 2, py = TOP + FH / 2 - ph / 2;
+    const edge = [];
+    const side = (x0, y0, x1, y1, n) => { for (let i = 0; i < n; i++) { const t = i / n; edge.push([x0 + (x1 - x0) * t + (R() - 0.5) * 1.6, y0 + (y1 - y0) * t + (R() - 0.5) * 1.6]); } };
+    side(px, py, px + pw, py + 2, 9); side(px + pw, py + 2, px + pw - 3, py + ph, 9); side(px + pw - 3, py + ph, px + 1, py + ph - 2, 9); side(px + 1, py + ph - 2, px, py, 9);
+    const poly = p => { ctx.beginPath(); p.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); };
+    // 紙的落影
+    ctx.save(); ctx.translate(6, 7); poly(edge); ctx.fillStyle = `rgba(${inkS},0.12)`; ctx.fill(); ctx.restore();
+    // v4：反轉。紙改中灰（電子紙不留大塊純黑），刀口底下是黑；翻開的縫露出黑，紙唇白邊＋短落影
+    const deep = EINK ? '0,0,0' : '5,6,7', lit = EINK ? '255,255,255' : inkS;
+    poly(edge); ctx.fillStyle = bg; ctx.fill();   // 先墊底色，落影才不會透上來
+    poly(edge); ctx.fillStyle = `rgba(${inkS},0.27)`; ctx.fill();   // v6：紙調亮
+    // v5：紙面左上亮、右下暗，給灰面一點起伏
+    { const g = ctx.createLinearGradient(px, py, px + pw, py + ph); g.addColorStop(0, `rgba(${lit},0.14)`); g.addColorStop(0.55, `rgba(${lit},0)`); g.addColorStop(1, `rgba(${deep},0.12)`); poly(edge); ctx.fillStyle = g; ctx.fill(); }
+    ctx.save(); poly(edge); ctx.clip(); ctx.strokeStyle = `rgba(${inkS},0.07)`; ctx.lineWidth = 0.6; ctx.beginPath();
+    // v7：紙紋改成極淡的橫向長纖維
+    for (let k = 0; k < 260; k++) { const x = px + R() * pw, y = py + R() * ph, l = 20 + R() * 50, a = (R() - 0.5) * 0.08; ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); }
+    ctx.stroke(); ctx.restore();
+
+    // 先在整張紙上撒刀口（最佳候選取樣），嚴格不相交；大小依總數縮放
+    const sc = clamp(Math.sqrt(42 / TOTAL), 0.45, 1.6), mx = pw * 0.07, my = ph * 0.07, GAP = 10 * Math.min(1, sc + 0.2), cuts = [];
+    const segSeg = (s, t) => { let d = 1e9; for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) { const u = i / 10, v = j / 10; d = Math.min(d, Math.hypot(s.a[0] + (s.b[0] - s.a[0]) * u - t.a[0] - (t.b[0] - t.a[0]) * v, s.a[1] + (s.b[1] - s.a[1]) * u - t.a[1] - (t.b[1] - t.a[1]) * v)); } return d; };
+    // v7：最新那封先放，最長最寬，當畫面主角；其餘刀口都避開它
+    { const len = ph * 0.6, ang = 0.13, cx = px + pw * 0.7, cy = py + ph * 0.5, ux = Math.sin(ang), uy = -Math.cos(ang);
+      cuts.push({ a: [cx - ux * len / 2, cy - uy * len / 2], b: [cx + ux * len / 2, cy + uy * len / 2], len, ang, cx, cy, hero: true }); }
+    for (let i = 1; i < TOTAL; i++) {
+      let len = ph * (0.05 + Math.pow(R(), 3) * 0.55) * sc;   // v5：長短落差更大
+      const ang = (R() - 0.5) * 0.3 + 0.1, ux = Math.sin(ang), uy = -Math.cos(ang);
+      let got = null;
+      for (let tries = 0; tries < 6 && !got; tries++, len *= 0.78) {
+        let best = null, bestD = -1;
+        for (let k = 0; k < 40; k++) {
+          const cx = px + mx + R() * (pw - 2 * mx), cy = py + my + len / 2 + R() * (ph - 2 * my - len);
+          const s = { a: [cx - ux * len / 2, cy - uy * len / 2], b: [cx + ux * len / 2, cy + uy * len / 2], len, ang, cx, cy };
+          // v5：疏密——兩團較密的區域，其餘地方候選常被跳過
+          const dens = 0.22 + 0.78 * Math.max(Math.exp(-(((cx - px) / pw - 0.3) ** 2 + ((cy - py) / ph - 0.62) ** 2) / 0.03), Math.exp(-(((cx - px) / pw - 0.74) ** 2 + ((cy - py) / ph - 0.36) ** 2) / 0.035));
+          if (R() > dens) continue;
+          let d = 1e9; for (const o of cuts) d = Math.min(d, segSeg(s, o) - (o.hero ? 22 : 0));   // v8：主角四周多留白
+          if (d < GAP) continue;
+          const sc2 = Math.min(d, 40) + R() * 18;
+          if (sc2 > bestD) { bestD = sc2; best = s; }
+        }
+        got = best;
+      }
+      if (got) cuts.push(got);
+    }
+    // 時間軸斜著走：從左下到右上，最新（最右上）的 UNREAD 道是未讀
+    cuts.sort((p, q) => (p.cx - px) / pw - (p.cy - py) / ph * 0.8 - ((q.cx - px) / pw - (q.cy - py) / ph * 0.8));
+    { const hi = cuts.findIndex(c => c.hero); cuts.push(cuts.splice(hi, 1)[0]); }   // 主角永遠是最新的一封
+    const nOpen = Math.min(UNREAD, cuts.length);
+    cuts.forEach((s, i) => {
+      const open = i >= cuts.length - nOpen, { a, b, len } = s;
+      const ux = Math.sin(s.ang), uy = -Math.cos(s.ang), nx = -uy, ny = ux, bend = (R() - 0.5) * len * 0.16;
+      const mid = t => [a[0] + (b[0] - a[0]) * t + nx * bend * Math.sin(Math.PI * t), a[1] + (b[1] - a[1]) * t + ny * bend * Math.sin(Math.PI * t)];
+      if (!open) {
+        // 已讀：合起來的刀痕，一根暗細線
+        // v7：刀痕兩端收尖（用細長多邊形，不用等寬線）
+        const T1 = [], T2 = [], wc = s.hero ? 2.4 : 1.3;
+        for (let k = 0; k <= 20; k++) { const t = k / 20, p = mid(t), w = wc * Math.pow(Math.sin(Math.PI * t), 0.6) / 2; T1.push([p[0] - nx * w, p[1] - ny * w]); T2.push([p[0] + nx * w, p[1] + ny * w]); }
+        poly(T1.concat(T2.reverse())); ctx.fillStyle = `rgba(${deep},0.85)`; ctx.fill();
+        // v5：刀痕右邊一道細亮邊（切面受光）
+        ctx.beginPath(); for (let k = 0; k <= 16; k++) { const p = mid(k / 16); const q = [p[0] + nx * 0.9, p[1] + ny * 0.9]; k ? ctx.lineTo(...q) : ctx.moveTo(...q); }
+        ctx.strokeStyle = `rgba(${lit},0.4)`; ctx.lineWidth = 0.6; ctx.stroke();
+        return;
+      }
+      // v6：縫寬跟長度成比例，短口是細縫而不是黑籽
+      const H0 = cuts[cuts.length - 1], dH = s.hero ? 1e9 : segSeg(s, H0);
+      // v8：離主角越近的縫越細，不搶主角
+      const wmax = s.hero ? Math.min(30, len * 0.075) : Math.min(14, 1.2 + len * 0.065) * (0.85 + R() * 0.3) * clamp(dH / 140, 0.4, 1) * clamp(Math.min(s.cx - px, px + pw - s.cx, s.cy - py, py + ph - s.cy) / 90, 0.45, 1), L = [], Rr = [];   // v9：靠紙邊的縫也收細
+      const short = len < ph * 0.15;
+      for (let k = 0; k <= 24; k++) { const t = k / 24, p = mid(t), w = wmax * Math.pow(Math.sin(Math.PI * t), 0.8); L.push([p[0] - nx * w * 0.5, p[1] - ny * w * 0.5]); Rr.push([p[0] + nx * w * 0.5, p[1] + ny * w * 0.5]); }
+      // v8：切緣微糙（兩端刀尖不動）
+      for (let k = 1; k < 24; k++) { const j = Math.min(1, wmax / 5) * 0.85; L[k][0] += (R() - 0.5) * j; L[k][1] += (R() - 0.5) * j; Rr[k][0] += (R() - 0.5) * j; Rr[k][1] += (R() - 0.5) * j; }
+      // 翻起的右唇在紙上投一道短影（往右下）
+      // v5：柔影，三層往右下錯開、越外越淡
+      for (const [o, al] of [[5, 0.08], [3.5, 0.1], [2, 0.14]]) { const S = Rr.map(([x, y]) => [x + o, y + o * 0.7]); poly(Rr.concat(S.slice().reverse())); ctx.fillStyle = `rgba(${deep},${al})`; ctx.fill(); }
+      // v6：縫四周紙面微微凹下去：放寬的同形，極淡
+      // v9：小口也有一點張力影
+      for (const [f, al] of (short ? [[2.6, 0.03]] : [[3.2, 0.035], [2.2, 0.045]])) { const A2 = [], B2 = []; for (let k = 0; k <= 24; k++) { const t = k / 24, p = mid(t), w = wmax * f * Math.pow(Math.sin(Math.PI * t), 0.7); A2.push([p[0] - nx * w * 0.5, p[1] - ny * w * 0.5]); B2.push([p[0] + nx * w * 0.5, p[1] + ny * w * 0.5]); } poly(A2.concat(B2.reverse())); ctx.fillStyle = `rgba(${deep},${al})`; ctx.fill(); }
+      // 縫裡是黑
+      poly(L.concat(Rr.slice().reverse())); ctx.fillStyle = `rgba(${deep},0.95)`; ctx.fill();
+      // v5：右唇是一條捲起的面：從縫邊往外三層，亮到淡
+      const wA = t => wmax * Math.pow(Math.sin(Math.PI * t), 0.8);
+      for (const [f, al] of [[0.62, 0.12], [0.44, 0.22], [0.28, 0.38], [0.13, 0.62]]) { const O = Rr.map((p, k) => [p[0] + nx * wA(k / 24) * f, p[1] + ny * wA(k / 24) * f]); poly(Rr.concat(O.slice().reverse())); ctx.fillStyle = `rgba(${lit},${al})`; ctx.fill(); }
+      ctx.lineCap = 'round';
+      ctx.beginPath(); Rr.forEach((p, k) => k ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.strokeStyle = `rgba(${lit},0.7)`; ctx.lineWidth = 0.6; ctx.stroke();   // v6：白邊收細
+      ctx.beginPath(); L.forEach((p, k) => k ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.strokeStyle = `rgba(${lit},0.45)`; ctx.lineWidth = 0.7; ctx.stroke();
+    });
+    ctx.fillStyle = `rgba(${inkS},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    hud();
+  }
+
+  function hud() {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">切口</span>
+<span class="dim">CUTS · UNREAD LETTERS</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tr').innerHTML = `<span class="dim">一封信一道刀口
+還沒讀的翻開</span>`;
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${TOTAL}</span> <span class="dim">封</span>   <span class="big">${UNREAD}</span> <span class="dim">未讀</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `<span class="dim">模擬讀值</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup();
+  if (EINK && innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200);
+  draw();
+  if (!EINK) { let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(); }, 200); }); }
+})();
+</script>
+</body>
+</html>

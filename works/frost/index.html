@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>墨霜計數｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：擴散限制聚集（DLA）。兩個晶核各自吸附隨機遊走的粒子，長成霜花、珊瑚般的枝晶，主幹粗、末梢細。左晶核的粒子數來自待辦數，右晶核來自錯誤紀錄數，兩邊長到相遇時會互相搶地盤。網頁版看它結霜，另有白底墨霜的電子紙靜態版。">
+<style>
+  html, body { margin: 0; height: 100%; background: #050607; color: #e2e8e4; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.45 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 合成資料（取自 GPT repo fixture.json），不是即時資料 -->
+<script type="application/json" id="data">{"date":"2026-12-08","time":"02:44","tasks":{"todo":28},"pi":{"error_log":10}}</script>
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const D = JSON.parse(document.getElementById('data').textContent);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  // ?todo=&err= 可換值測
+  const todo = clamp(Math.round(+(Q.get('todo') ?? D.tasks.todo)), 0, 60), err = clamp(Math.round(+(Q.get('err') ?? D.pi.error_log)), 0, 60);
+  const NA = 3000 + todo * 300, NB = 3000 + err * 300;   // 每一筆待辦／錯誤 = 300 粒霜
+
+  let seed = 20261208 + todo * 31 + err;
+  const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+  const TOP = 62, FB = 90, C = 1.25;   // 格點 1.25px
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  let DX, DY, W, H, GW, GH, occ, G8W, OCC8, PX, PY, PP, PK, n, rc, cen, queue;
+
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight;
+    const dpr = EINK ? 2 : (devicePixelRatio || 1);
+    cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px'; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    GW = Math.floor((W - 40) / C); GH = Math.floor((H - TOP - FB - 20) / C);
+    occ = new Int32Array(GW * GH); G8W = (GW >> 3) + 1; OCC8 = new Uint8Array(G8W * ((GH >> 3) + 1));
+    DX = []; DY = [];
+    const N = NA + NB; PX = new Int16Array(N); PY = new Int16Array(N); PP = new Int32Array(N); PK = new Uint8Array(N); n = 0;
+    // 兩個晶核：左邊稍高、右邊稍低
+    cen = [[Math.round(GW * 0.33), Math.round(GH * 0.46)], [Math.round(GW * 0.69), Math.round(GH * 0.56)]];
+    rc = [1, 1];
+    for (let k = 0; k < 2; k++) { const [x, y] = cen[k]; PX[n] = x; PY[n] = y; PP[n] = -1; PK[n] = k; occ[y * GW + x] = n + 1; n++; for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) OCC8[((y >> 3) + oy) * G8W + (x >> 3) + ox] |= 1 << k; }
+    // 兩邊交錯放粒子，各自用完為止
+    queue = []; let a = NA - 1, b = NB - 1;
+    while (a > 0 || b > 0) { if (a > 0 && (b <= 0 || rnd() < a / (a + b))) { queue.push(0); a--; } else { queue.push(1); b--; } }
+  }
+
+  function add(k) {
+    const [cx, cy] = cen[k];
+    for (let tries = 0; tries < 50; tries++) {
+      // 從晶核外圍一圈放出
+      const a = rnd() * Math.PI * 2, r0 = rc[k] + 6;
+      let x = Math.round(cx + Math.cos(a) * r0), y = Math.round(cy + Math.sin(a) * r0);
+      if (x < 1 || y < 1 || x >= GW - 1 || y >= GH - 1) continue;
+      for (let s = 0; s < 20000; s++) {
+        // 碰到任何已結霜的格子就黏上
+        let hit = 0;
+        for (let oy = -1; oy <= 1 && !hit; oy++) for (let ox = -1; ox <= 1; ox++) { const o = occ[(y + oy) * GW + x + ox]; if (o) { hit = o; break; } }
+        if (hit) {
+          // 只黏自己那一邊；碰到對方的霜就消散重放，兩邊之間會留出一條空隙
+          const kk = PK[hit - 1];
+          if (kk !== k) { DX.push(x); DY.push(y); break; }   // 消散的位置記下來，畫成淡灰霜點
+          PX[n] = x; PY[n] = y; PP[n] = hit - 1; PK[n] = kk; occ[y * GW + x] = n + 1; n++;
+          const cx8 = x >> 3, cy8 = y >> 3; for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { const q = (cy8 + oy) * G8W + cx8 + ox; if (q >= 0 && q < OCC8.length) OCC8[q] |= 1 << kk; }
+          rc[kk] = Math.max(rc[kk], Math.hypot(x - cen[kk][0], y - cen[kk][1]));
+          return true;
+        }
+        // 離兩個晶核的外圈都遠就大步跳；圈內用粗格判斷附近 8 格內都沒霜，就跳 6 格，不然一格一格走
+        const d = Math.min(Math.hypot(x - cen[0][0], y - cen[0][1]) - rc[0], Math.hypot(x - cen[1][0], y - cen[1][1]) - rc[1]);
+        if (Math.hypot(x - cx, y - cy) > rc[k] * 2.2 + 40) break;
+        // 走進對方的霜附近（粗格約 8–16 格內）就有機會散掉，交界因此有一整帶灰霜
+        const c8 = OCC8[(y >> 3) * G8W + (x >> 3)];
+        if (c8 & (1 << (1 - k))) {
+          let near = false;
+          for (let oy = -3; oy <= 3 && !near; oy++) for (let ox = -3; ox <= 3; ox++) { const yy = y + oy, xx = x + ox; if (yy < 0 || xx < 0 || yy >= GH || xx >= GW) continue; const o = occ[yy * GW + xx]; if (o && PK[o - 1] !== k) { near = true; break; } }
+          if (near && rnd() < 0.12) { DX.push(x); DY.push(y); break; }
+        }
+        const st = d > 8 ? d - 4 : (c8 ? 1 : 6), b = rnd() * Math.PI * 2;
+        x = Math.round(x + Math.cos(b) * st); y = Math.round(y + Math.sin(b) * st);
+        if (x < 1 || y < 1 || x >= GW - 1 || y >= GH - 1) break;
+      }
+    }
+    return false;
+  }
+
+  function draw() {
+    ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fillRect(0, 0, W, H);
+    const ink = EINK ? '0,0,0' : '222,234,230';
+    // 每粒的子孫數決定那一段的粗細：主幹粗、末梢細
+    const cnt = new Float32Array(n).fill(1);
+    for (let i = n - 1; i >= 2; i--) cnt[PP[i]] += cnt[i];
+    const ox = 20, oy = TOP + 10, L = 6, paths = [];
+    for (let l = 0; l < L; l++) paths.push(new Path2D());
+    for (let i = 2; i < n; i++) {
+      const p = PP[i], l = Math.min(L - 1, Math.floor(Math.log2(cnt[i]) / 2));
+      paths[l].moveTo(ox + PX[p] * C + 1, oy + PY[p] * C + 1); paths[l].lineTo(ox + PX[i] * C + 1, oy + PY[i] * C + 1);
+    }
+    ctx.lineCap = 'round';
+    // 消散帶：碰到對方而散掉的粒子，留下淡灰的點
+    ctx.fillStyle = `rgba(${ink},${EINK ? 0.36 : 0.34})`;
+    for (let i = 0; i < DX.length; i++) ctx.fillRect(ox + DX[i] * C + (rnd() - 0.5) * 5, oy + DY[i] * C + (rnd() - 0.5) * 5, 1.1, 1.1);
+    for (let l = 0; l < L; l++) { ctx.lineWidth = 0.4 + 0.5 * l; ctx.strokeStyle = `rgba(${ink},${0.42 + 0.11 * l})`; ctx.stroke(paths[l]); }
+    // 晶核：準星＋細圈＋粒子數
+    ctx.font = '10px Consolas, monospace'; ctx.textBaseline = 'middle';
+    cen.forEach(([cx, cy], k) => {
+      const X = ox + cx * C, Y = oy + cy * C, cntK = k ? NB : NA;
+      // 觀測窗：清出一個圓，裡面只留晶核；外面一圈細線、一圈虛線和十字刻度
+      ctx.beginPath(); ctx.arc(X, Y, 15, 0, Math.PI * 2); ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fill();
+      ctx.lineWidth = 0.8; ctx.strokeStyle = `rgba(${ink},0.85)`; ctx.stroke();
+      ctx.beginPath(); ctx.arc(X, Y, 3.5, 0, Math.PI * 2); ctx.fillStyle = `rgba(${ink},1)`; ctx.fill();
+      ctx.save(); ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.arc(X, Y, 34, 0, Math.PI * 2); ctx.lineWidth = 0.7; ctx.strokeStyle = `rgba(${ink},0.6)`; ctx.stroke(); ctx.restore();
+      ctx.fillStyle = `rgba(${ink},0.75)`; ctx.fillRect(X - 46, Y - 0.4, 9, 0.8); ctx.fillRect(X + 37, Y - 0.4, 9, 0.8); ctx.fillRect(X - 0.4, Y - 46, 0.8, 9); ctx.fillRect(X - 0.4, Y + 37, 0.8, 9);
+      const tx = `${k ? 'B' : 'A'} · ${cntK}`, tw = ctx.measureText(tx).width;
+      ctx.fillStyle = EINK ? '#fff' : '#050607'; ctx.fillRect(X + 30, Y - 48, tw + 8, 15);
+      ctx.fillStyle = `rgba(${ink},0.9)`; ctx.fillText(tx, X + 34, Y - 40);
+    });
+    // 框線與尺
+    ctx.fillStyle = `rgba(${ink},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
+    ctx.font = '10px Consolas, monospace'; ctx.textBaseline = 'top'; const ry = H - 14;
+    ctx.fillStyle = `rgba(${ink},0.6)`; ctx.fillRect(24, ry, W - 48, 1);
+    for (let x = 0; x <= W - 48; x += 20) { const T = x % 100 === 0 ? 6 : 3; ctx.fillRect(24 + x, ry - T, 1, T); if (x % 100 === 0) ctx.fillText(String(x).padStart(4, '0'), 24 + x, ry - 18); }
+    readout();
+  }
+
+  const $ = (id) => document.getElementById(id);
+  function hud() {
+    $('tl').style.cssText = 'left:24px;top:14px';
+    $('tl').innerHTML = `<span class="title">墨霜計數</span>\n<span class="dim">INK FROST · TWO NUCLEI</span>`;
+    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('bl').style.cssText = 'left:24px;bottom:36px';
+    $('bl').innerHTML = `<span class="big">${todo}</span> 待辦 → 左晶核 <span class="dim">${NA} 粒</span>`;
+    $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
+    $('br').innerHTML = `右晶核 <span class="dim">${NB} 粒</span> ← 錯誤紀錄 <span class="big">${err}</span>\n<span class="dim">模擬快照 ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+  function readout() { $('tr').innerHTML = `<span class="dim">DIFFUSION-LIMITED AGGREGATION · LATTICE ${C}px\nPARTICLES ${n} / ${NA + NB}</span>`; }
+
+  setup(); hud();
+  if (EINK) {
+    if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200);
+    for (const k of queue) add(k); draw();
+  } else {
+    let qi = 0, hold = 0;
+    const loop = () => {
+      if (qi < queue.length) { for (let s = 0; s < 90 && qi < queue.length; s++) add(queue[qi++]); draw(); }
+      else if (++hold > 600) { hold = 0; qi = 0; setup(); }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+    let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { qi = 0; setup(); hud(); }, 200); });
+  }
+})();
+</script>
+</body>
+</html>
