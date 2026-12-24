@@ -1,39 +1,54 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>作品｜墨場・重做</title>
+<title>Copybook 臨本</title>
 <link rel="stylesheet" href="shell.css">
+<style>
+  .lang { float: right; } .lang button { margin-left: 4px; }
+  #line { max-width: 70ch; }
+  [data-lang="zh"] .en-only { display: none; } [data-lang="en"] .zh-only { display: none; }
+</style>
 </head>
 <body>
 <div class="wrap">
-  <nav class="top" aria-label="展廳">
-    <a class="mark" href="index.html">墨場・重做</a>
+  <nav class="top" aria-label="Gallery">
+    <a class="mark" href="index.html">Copybook 臨本</a>
+    <span class="lang" role="group" aria-label="Language"><button data-l="en">EN</button><button data-l="zh">中文</button></span>
     <span id="nav"></span>
   </nav>
   <h1 id="title"></h1>
-  <p class="sub" id="en"></p>
-  <div class="frame" id="frame"><iframe id="art" title="作品" scrolling="no"></iframe></div>
-  <div class="tools" aria-label="作品操作">
-    <button id="m-web" aria-pressed="true">網頁版</button>
-    <button id="m-eink" aria-pressed="false">電子書版</button>
+  <p class="sub" id="sub"></p>
+  <p id="line"></p>
+  <div class="frame" id="frame"><iframe id="art" title="" scrolling="no"></iframe></div>
+  <div class="tools" aria-label="View">
+    <button id="m-web" aria-pressed="true"></button>
+    <button id="m-eink" aria-pressed="false"></button>
     <span class="sep"></span>
     <span id="presets"></span>
   </div>
-  <section class="notes" aria-label="作品說明">
-    <div><h2>試了什麼</h2><p id="tried"></p></div>
-    <div><h2>看見什麼</h2><p id="seen"></p></div>
-    <div><h2>來源與紀錄</h2><p id="src"></p><p id="params"></p></div>
+  <section class="notes" aria-label="Notes">
+    <p class="en-only" style="grid-column: 1 / -1; opacity: .6">Process notes are in Chinese for now.</p>
+    <div><h2 id="h-tried"></h2><p id="tried" lang="zh-Hant"></p></div>
+    <div><h2 id="h-seen"></h2><p id="seen" lang="zh-Hant"></p></div>
+    <div><h2 id="h-src"></h2><p id="src" lang="zh-Hant"></p><p id="params"></p></div>
   </section>
-  <footer><a href="index.html">← 回展廳</a><span>資料是模擬快照</span></footer>
+  <footer><a href="index.html" id="back"></a><span id="foot"></span></footer>
 </div>
 <script src="works.js"></script>
+<script src="en.js"></script>
 <script>
 {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const T = {
+    en: { web: 'Web', eink: 'E-paper', tried: 'What was tried', seen: 'What was seen', src: 'Source and record', back: '← Back to the gallery', foot: 'Data are simulated snapshots', snap: 'Snapshot', variant: (i) => `Variant ${i}`, now: (p) => p ? `Data: ${p} (simulated; edit after ? in the URL)` : 'Data: the original snapshot' },
+    zh: { web: '網頁版', eink: '電子書版', tried: '試了什麼', seen: '看見什麼', src: '來源與紀錄', back: '← 回展廳', foot: '資料是模擬快照', now: (p) => p ? `目前資料：${p}（模擬值，可在網址 ? 後面改）` : '目前資料：模擬快照原值' },
+  };
+  let lang = 'en'; try { lang = localStorage.getItem('copybook-lang') || 'en'; } catch (e) {}
   let w, eink = false, preset = 0;
+  const pname = (i) => lang === 'zh' ? w.presets[i][0] : (i === 0 ? T.en.snap : T.en.variant(i));
   function load() {
     const q = w.presets[preset][1], parts = [q, eink ? 'mode=eink' : ''].filter(Boolean).join('&');
     $('art').src = `../works/${w.id}/index.html${parts ? '?' + parts : ''}`;
@@ -41,23 +56,30 @@
     $('m-web').setAttribute('aria-pressed', String(!eink));
     $('m-eink').setAttribute('aria-pressed', String(eink));
     document.querySelectorAll('#presets button').forEach((b, i) => b.setAttribute('aria-pressed', String(i === preset)));
-    $('params').textContent = q ? `目前資料：${w.presets[preset][0]}（模擬值，可在網址 ? 後面改）` : '目前資料：模擬快照原值';
+    $('params').textContent = T[lang].now(q ? pname(preset) : '');
   }
   function show() {
     w = WORKS.find((x) => '#' + x.id === location.hash) || WORKS[0];
     preset = 0;
-    document.title = `${w.title}｜墨場・重做`;
-    $('title').textContent = w.title; $('en').textContent = w.en;
+    const L = T[lang], zh = lang === 'zh';
+    document.documentElement.lang = zh ? 'zh-Hant' : 'en'; document.documentElement.dataset.lang = lang;
+    document.querySelectorAll('.lang button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.l === lang)));
+    document.title = `${zh ? w.title : w.en}｜Copybook 臨本`;
+    $('title').textContent = zh ? w.title : w.en; $('sub').textContent = zh ? w.en : w.title;
+    $('line').textContent = zh ? w.line : (LINES_EN[w.id] || w.line);
     $('tried').textContent = w.tried; $('seen').textContent = w.seen; $('src').textContent = w.src;
-    $('art').title = w.title;
-    $('nav').innerHTML = WORKS.map((x) => `<a class="w" href="#${x.id}"${x === w ? ' aria-current="page"' : ''}>${esc(x.title)}</a>`).join(' ');
-    $('presets').innerHTML = w.presets.map((p, i) => `<button data-i="${i}">${esc(p[0])}</button>`).join(' ');
+    $('h-tried').textContent = L.tried; $('h-seen').textContent = L.seen; $('h-src').textContent = L.src;
+    $('m-web').textContent = L.web; $('m-eink').textContent = L.eink; $('back').textContent = L.back; $('foot').textContent = L.foot;
+    $('art').title = zh ? w.title : w.en;
+    $('nav').innerHTML = WORKS.map((x) => `<a class="w" href="#${x.id}"${x === w ? ' aria-current="page"' : ''}>${esc(zh ? x.title : x.en)}</a>`).join(' ');
+    $('presets').innerHTML = w.presets.map((p, i) => `<button data-i="${i}">${esc(pname(i))}</button>`).join(' ');
     load();
   }
   $('m-web').addEventListener('click', () => { eink = false; load(); });
   $('m-eink').addEventListener('click', () => { eink = true; load(); });
   $('presets').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { preset = +b.dataset.i; load(); } });
-  // 作品頁自己可能有捲軸；嵌在框裡時藏起來（同源才做得到，做不到就算了）
+  document.querySelectorAll('.lang button').forEach((b) => b.addEventListener('click', () => { lang = b.dataset.l; try { localStorage.setItem('copybook-lang', lang); } catch (e) {} show(); }));
+  // 作品頁自己可能有捲軸；嵌在框裡時藏起來
   $('art').addEventListener('load', () => { try { $('art').contentDocument.documentElement.style.overflow = 'hidden'; $('art').contentDocument.body.style.overflow = 'hidden'; } catch (e) {} });
   addEventListener('hashchange', show);
   show();
