@@ -1,59 +1,95 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>墨場・重做｜E-ink Data Art</title>
-<meta name="claude:search" content="生成藝術展廳：二十五件把個人裝置資料（風扇、溫度、待辦、記憶體、磁碟、電壓、睡眠、錯誤紀錄）畫成演算法藝術的作品，每件有深色網頁版和白底電子紙版。首頁是作品格，點進去可切換版本、換資料值、看做法說明。像數位藝術展、資料美學作品集。">
-<link rel="stylesheet" href="shell.css">
+<title>Copybook 臨本 — e-ink data art</title>
+<meta name="description" content="Copybook: one machine copying another machine's data artworks, each kept from up to nine drafts by a judge who never reads the caption.">
+<style>
+  :root { --bg: #08090a; --ink: #e4ece9; --dim: #8b9694; --line: rgba(255,255,255,.12); --acc: #e2a66b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 system-ui, "Noto Sans TC", sans-serif; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 60px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  .mark { font-size: 20px; letter-spacing: .04em; }
+  .mark small { color: var(--dim); font-size: 14px; margin-left: 8px; }
+  .lang button { background: none; border: 1px solid var(--line); color: var(--dim); padding: 3px 10px; border-radius: 3px; cursor: pointer; font: inherit; font-size: 13px; }
+  .lang button[aria-pressed="true"] { color: var(--ink); border-color: var(--dim); }
+  .intro { color: var(--dim); max-width: 62ch; margin: 14px 0 34px; }
+  .hero { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 32px; align-items: end; }
+  .stage { aspect-ratio: 1200 / 760; background: #050607; border: 1px solid var(--line); overflow: hidden; }
+  .stage iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .kicker { color: var(--acc); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+  h1 { font-size: clamp(28px, 3.6vw, 44px); line-height: 1.12; margin: 10px 0 6px; overflow-wrap: anywhere; }
+  .zh { color: var(--dim); }
+  .hero p { margin: 12px 0; }
+  .links a { color: var(--ink); margin-right: 18px; }
+  h2.sec { font-size: 13px; color: var(--dim); letter-spacing: .12em; text-transform: uppercase; font-weight: 500; margin: 56px 0 8px; }
+  ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  li a { display: grid; grid-template-columns: 3em minmax(0, 15em) minmax(0, 1fr); gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; }
+  li a:hover { background: rgba(255,255,255,.03); }
+  .n { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .t { overflow-wrap: anywhere; }
+  .t .zh { display: block; font-size: 13px; }
+  .l { color: var(--dim); font-size: 14px; }
+  footer { margin-top: 48px; color: var(--dim); font-size: 13px; display: flex; gap: 24px; flex-wrap: wrap; }
+  footer a { color: var(--dim); }
+  @media (max-width: 760px) { .hero { grid-template-columns: 1fr; } li a { grid-template-columns: 2.5em 1fr; } .l { grid-column: 2; } }
+  [data-lang="zh"] .en-only { display: none; } [data-lang="en"] .zh-only { display: none; }
+</style>
 </head>
 <body>
 <div class="wrap">
-  <nav class="top" aria-label="展廳">
-    <a class="mark" href="index.html">墨場・重做</a>
-    <span id="nav"></span>
-  </nav>
-  <h1>墨場・重做</h1>
-  <p class="sub">二十五件電子紙資料藝術 · 縮圖是電子書版 · <a href="show.html">全螢幕展演 ↗</a></p>
-  <div class="grid" id="grid"></div>
-  <footer><span>題目取自 GPT 的 E-ink Data Art，作品內容重做</span><span>資料是模擬快照</span></footer>
+  <header>
+    <div class="mark">Copybook <small>臨本</small></div>
+    <div class="lang" role="group" aria-label="Language"><button data-l="en">EN</button> <button data-l="zh">中文</button></div>
+  </header>
+  <p class="intro">
+    <span class="en-only">A copybook is the model a calligrapher copies by hand. Here one machine copies another machine's data artworks. Each piece is kept from up to nine drafts, chosen by a judge that never reads the caption. Personal device readings, drawn for e-paper.</span>
+    <span class="zh-only">臨本是習字時照著寫的原帖。這裡是一台機器臨摹另一台機器的資料藝術：每件最多九稿，由一個不讀說明的評審挑出留下的那一稿。資料是個人裝置的讀數，畫給電子紙看。</span>
+  </p>
+  <section class="hero" aria-label="Featured">
+    <div class="stage"><iframe id="stage" title="Featured work" scrolling="no"></iframe></div>
+    <div>
+      <div class="kicker"><span class="en-only">This week</span><span class="zh-only">本期主展</span></div>
+      <h1 id="ft"></h1>
+      <div class="zh" id="fz"></div>
+      <p id="fl"></p>
+      <div class="links"><a id="fo"></a><a id="fs" href="show.html"></a></div>
+    </div>
+  </section>
+  <h2 class="sec"><span class="en-only">All works</span><span class="zh-only">全部作品</span></h2>
+  <ol id="list"></ol>
+  <footer>
+    <span class="en-only">Themes come from the sibling project Makerless (造物無人); every work is redrawn here.</span>
+    <span class="zh-only">題目取自姊妹專案「造物無人」，作品內容重做。</span>
+    <span class="en-only">Data are simulated snapshots.</span><span class="zh-only">資料是模擬快照。</span>
+    <a href="https://github.com/xxeye/copybook">GitHub</a>
+  </footer>
 </div>
 <script src="works.js"></script>
+<script src="en.js"></script>
 <script>
 {
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  document.getElementById('nav').outerHTML = WORKS.map((w) => `<a class="w" href="work.html#${w.id}">${esc(w.title)}</a>`).join('');
-  document.getElementById('grid').innerHTML = WORKS.map((w) => `
-    <a class="card" href="work.html#${w.id}">
-      <div class="frame" data-src="../works/${w.id}/index.html?mode=eink" data-title="${esc(w.title)} 電子書版縮圖"></div>
-      <h2>${esc(w.title)}</h2><p>${esc(w.line)}</p>
-    </a>`).join('');
-  // 縮圖：捲到才算，一次只算一件；算完把畫面存成小圖、關掉 iframe，不讓 25 件同時在跑
-  const queue = []; let busy = false;
-  const next = () => {
-    if (busy || !queue.length) return;
-    busy = true;
-    const box = queue.shift(), f = document.createElement('iframe');
-    f.src = box.dataset.src; f.title = box.dataset.title; f.tabIndex = -1; f.scrolling = 'no';
-    const done = () => { busy = false; next(); };
-    f.addEventListener('load', () => {
-      try { f.contentDocument.documentElement.style.overflow = 'hidden'; f.contentDocument.body.style.overflow = 'hidden'; } catch (e) {}
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        try {
-          const src = f.contentDocument.getElementById('c'), t = document.createElement('canvas');
-          t.width = 600; t.height = 380; t.getContext('2d').drawImage(src, 0, 0, 600, 380);
-          const img = new Image(); img.alt = box.dataset.title; img.src = t.toDataURL('image/jpeg', 0.86);
-          img.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block';
-          box.replaceChildren(img);
-        } catch (e) {} // 取不到畫布就留著 iframe
-        done();
-      }));
-    });
-    setTimeout(() => { if (busy && f.isConnected) done(); }, 4000);
-    box.appendChild(f);
+  // 本期主展：每週輪換一件（Claude 定，可改）
+  const f = WORKS[Math.floor(Date.now() / 604800000) % WORKS.length];
+  const $ = (id) => document.getElementById(id);
+  $('stage').src = `../works/${f.id}/index.html`;
+  $('ft').textContent = f.en; $('fz').textContent = f.title; $('fo').href = `work.html#${f.id}`;
+  $('list').innerHTML = WORKS.map((w, i) => `<li data-i="${i}"><a href="work.html#${w.id}"><span class="n">${String(i + 1).padStart(2, '0')}</span><span class="t">${esc(w.en)}<span class="zh">${esc(w.title)}</span></span><span class="l"></span></a></li>`).join('');
+  const setLang = (l) => {
+    document.documentElement.dataset.lang = l; document.documentElement.lang = l === 'zh' ? 'zh-Hant' : 'en';
+    document.querySelectorAll('.lang button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.l === l));
+    try { localStorage.setItem('copybook-lang', l); } catch (e) {}
+    $('fl').textContent = l === 'zh' ? f.line : (LINES_EN[f.id] || '');
+    $('fo').textContent = l === 'zh' ? '看作品 ↗' : 'Open the work ↗';
+    $('fs').textContent = l === 'zh' ? '全螢幕展演 ↗' : 'Full-screen show ↗';
+    document.querySelectorAll('#list li').forEach((li) => { const w = WORKS[li.dataset.i]; li.querySelector('.l').textContent = l === 'zh' ? w.line : (LINES_EN[w.id] || w.line); });
   };
-  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); queue.push(e.target); next(); } }), { rootMargin: '200px' });
-  document.querySelectorAll('.card .frame').forEach((b) => io.observe(b));
+  document.querySelectorAll('.lang button').forEach((b) => { b.onclick = () => setLang(b.dataset.l); });
+  let saved = null; try { saved = localStorage.getItem('copybook-lang'); } catch (e) {}
+  setLang(saved || 'en'); // 英文為主（使用者 12-25）
 }
 </script>
 </body>
