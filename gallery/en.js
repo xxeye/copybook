@@ -25,4 +25,5 @@ window.LINES_EN = {
   tide: 'A week of sleep and temperature as two smooth tides of fine lines, black where pressed, white where pulled apart.',
   blocks: 'One email, one city block in black; unread ones slide half a step into the street.',
   type: 'A compositor\'s stick of 48 slots: each black sort a to-do, each low grey blank a reminder.',
+  press: 'A morning forme: the warmer the day, the longer the headline; each unread letter presses two lines of type into one black bridge.',
 };
