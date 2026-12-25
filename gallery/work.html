@@ -30,7 +30,7 @@
   <h1 id="title"></h1>
   <p class="sub" id="sub"></p>
   <p id="line"></p>
-  <div class="frame" id="frame"><iframe id="art" title="" scrolling="no"></iframe></div>
+  <div class="frame" id="frame" style="position:relative"><iframe id="art" title="" scrolling="no"></iframe><a id="open" aria-label="Open full screen" style="position:absolute;inset:0;cursor:zoom-in"></a></div>
   <div class="tools" aria-label="View">
     <button id="m-web" aria-pressed="true"></button>
     <button id="m-eink" aria-pressed="false"></button>
@@ -61,7 +61,7 @@
   const pname = (i) => lang === 'zh' ? w.presets[i][0] : (i === 0 ? T.en.snap : T.en.variant(i));
   function load() {
     const q = w.presets[preset][1], parts = [q, eink ? 'mode=eink' : ''].filter(Boolean).join('&');
-    $('art').src = `../works/${w.id}/index.html${parts ? '?' + parts : ''}`;
+    $('art').src = `../works/${w.id}/index.html${parts ? '?' + parts : ''}`; $('open').href = $('art').src; // 點作品就打開到最大
     $('frame').style.background = eink ? '#fff' : '#000'; $('frame').classList.toggle('eink', eink);
     $('m-web').setAttribute('aria-pressed', String(!eink));
     $('m-eink').setAttribute('aria-pressed', String(eink));
