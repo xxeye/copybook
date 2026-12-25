@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>展演｜墨場・重做</title>
+<title>Show — Copybook 臨本</title>
 <style>
   html, body { margin: 0; height: 100%; background: #050607; color: #dee9e6; font-family: system-ui, sans-serif; overflow: hidden; }
   iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; transition: opacity 1.2s; }
@@ -17,13 +17,13 @@
 </head>
 <body>
 <div id="bar">
-  <a href="index.html">回展廳</a>
-  <button id="prev" aria-label="上一件">←</button>
+  <a href="index.html" id="back">Gallery</a>
+  <button id="prev" aria-label="Previous">←</button>
   <span id="name"></span>
-  <button id="next" aria-label="下一件">→</button>
-  <button id="play">暫停</button>
-  <select id="mode" aria-label="版本"><option value="">網頁版</option><option value="eink">電子書版</option></select>
-  <button id="fs">全螢幕</button>
+  <button id="next" aria-label="Next">→</button>
+  <button id="play">Pause</button>
+  <select id="mode" aria-label="Version"><option value="" id="o-web">Web</option><option value="eink" id="o-eink">E-paper</option></select>
+  <button id="fs">Full screen</button>
 </div>
 <script src="works.js"></script>
 <script>
@@ -32,22 +32,27 @@
   const STAY = 30000;
   let i = Math.max(0, WORKS.findIndex((w) => w.id === location.hash.slice(1))), playing = true, timer, cur = null;
   const $ = (id) => document.getElementById(id);
+  // 語言跟首頁共用（預設英文）
+  let zh = false; try { zh = localStorage.getItem('copybook-lang') === 'zh'; } catch (e) {}
+  const L = zh ? { back: '回展廳', pause: '暫停', play: '播放', web: '網頁版', eink: '電子書版', fs: '全螢幕' } : { back: 'Gallery', pause: 'Pause', play: 'Play', web: 'Web', eink: 'E-paper', fs: 'Full screen' };
+  document.documentElement.lang = zh ? 'zh-Hant' : 'en';
+  $('back').textContent = L.back; $('play').textContent = L.pause; $('o-web').textContent = L.web; $('o-eink').textContent = L.eink; $('fs').textContent = L.fs;
   const show = () => {
     const w = WORKS[i], f = document.createElement('iframe');
-    f.src = `../works/${w.id}/index.html${$('mode').value ? '?mode=eink' : ''}`; f.title = w.title; f.tabIndex = -1;
+    f.src = `../works/${w.id}/index.html${$('mode').value ? '?mode=eink' : ''}`; f.title = zh ? w.title : w.en; f.tabIndex = -1;
     f.addEventListener('load', () => {
       f.classList.add('on');
       const old = cur; cur = f;
       if (old) setTimeout(() => old.remove(), 1300);
     });
     document.body.insertBefore(f, $('bar'));
-    $('name').textContent = `${w.title}　${i + 1}／${WORKS.length}`;
+    $('name').textContent = `${zh ? w.title : w.en}  ${i + 1} / ${WORKS.length}`;
     history.replaceState(null, '', '#' + w.id);
     clearTimeout(timer); if (playing) timer = setTimeout(() => go(1), STAY);
   };
   const go = (d) => { i = (i + d + WORKS.length) % WORKS.length; show(); };
   $('prev').onclick = () => go(-1); $('next').onclick = () => go(1);
-  $('play').onclick = () => { playing = !playing; $('play').textContent = playing ? '暫停' : '播放'; clearTimeout(timer); if (playing) timer = setTimeout(() => go(1), STAY); };
+  $('play').onclick = () => { playing = !playing; $('play').textContent = playing ? L.pause : L.play; clearTimeout(timer); if (playing) timer = setTimeout(() => go(1), STAY); };
   $('mode').onchange = show;
   $('fs').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
   addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowLeft') go(-1); if (e.key === ' ') $('play').click(); if (e.key === 'f') $('fs').click(); });
