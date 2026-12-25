@@ -8,6 +8,13 @@
 <style>
   .lang { float: right; } .lang button { margin-left: 4px; }
   #line { max-width: 70ch; }
+  /* 手機直立時，橫的 1200×760 框會被縮得很小：網頁版改成直立的高框（作品會照框的大小重畫） */
+  @media (max-width: 760px) and (orientation: portrait) {
+    .wrap { padding-left: 10px; padding-right: 10px; }
+    #nav { display: none; } /* 26 個作品名會佔滿第一屏，手機上收起來（回展廳看清單） */
+    #frame { aspect-ratio: auto; height: 72vh; }
+    #frame.eink { aspect-ratio: 1200 / 760; height: auto; }
+  }
   #frame:fullscreen { width: 100vw; height: 100vh; aspect-ratio: auto; border: 0; }
   #frame:fullscreen iframe { width: 100%; height: 100%; }
   [data-lang="zh"] .en-only { display: none; } [data-lang="en"] .zh-only { display: none; }
@@ -55,7 +62,7 @@
   function load() {
     const q = w.presets[preset][1], parts = [q, eink ? 'mode=eink' : ''].filter(Boolean).join('&');
     $('art').src = `../works/${w.id}/index.html${parts ? '?' + parts : ''}`;
-    $('frame').style.background = eink ? '#fff' : '#000';
+    $('frame').style.background = eink ? '#fff' : '#000'; $('frame').classList.toggle('eink', eink);
     $('m-web').setAttribute('aria-pressed', String(!eink));
     $('m-eink').setAttribute('aria-pressed', String(eink));
     document.querySelectorAll('#presets button').forEach((b, i) => b.setAttribute('aria-pressed', String(i === preset)));
@@ -80,10 +87,8 @@
   }
   // 全螢幕：能用 Fullscreen API 就讓作品框全螢幕；iPhone 等不支援的，直接打開作品本身（作品頁本來就撐滿視窗）
   $('fs').addEventListener('click', () => {
-    const fr = $('frame');
-    if (fr.requestFullscreen && document.fullscreenEnabled) fr.requestFullscreen().catch(() => { location.href = $('art').src; });
-    else if (fr.webkitRequestFullscreen) fr.webkitRequestFullscreen();
-    else location.href = $('art').src;
+    // 使用者要的是作品本身撐滿螢幕（直接打開作品頁），不是框放大
+    location.href = $('art').src;
   });
   $('m-web').addEventListener('click', () => { eink = false; load(); });
   $('m-eink').addEventListener('click', () => { eink = true; load(); });
