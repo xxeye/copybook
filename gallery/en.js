@@ -26,4 +26,5 @@ window.LINES_EN = {
   blocks: 'One email, one city block in black; unread ones slide half a step into the street.',
   type: 'A compositor\'s stick of 48 slots: each black sort a to-do, each low grey blank a reminder.',
   press: 'A morning forme: the warmer the day, the longer the headline; each unread letter presses two lines of type into one black bridge.',
+  dispatch: 'One letter, one line: all enter through one gate; past the switch the unread rise and the read sink, crossing as they go.',
 };
