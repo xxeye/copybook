@@ -1,0 +1,197 @@
+<!doctype html>
+<!-- 止處成紋 · © xxeye · All rights reserved · https://xxeye.github.io/rights/ -->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noai, noimageai">
+<meta name="tdm-reservation" content="1">
+<link rel="license" href="/copybook/LICENSE.txt">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>止處成紋｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：八個數字依序敲一塊板，鹽粒停在不動的地方，排成紋。總數一樣、順序不同，紋就不同。白底電子紙版與深色網頁版。">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  body:not(.eink) { background: #1b1d20; color: #e6e1d6; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.5 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  body.eink .dim { opacity: .8; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { opacity: .55; }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 模擬數列（GPT repo rounds/web-salt 的 A：5,3,8,12,4,9,2,7，總和 50；B 是同總和換順序），不是即時資料 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const $ = id => document.getElementById(id);
+  let SEQ = (Q.get('seq') || '5,3,8,12,4,9,2,7').split(',').map(Number).filter(isFinite).map(v => clamp(Math.round(v), 0, 20)).slice(0, 12);
+  if (SEQ.length < 2) SEQ = [5, 3, 8, 12, 4, 9, 2, 7];
+  const TOTAL = SEQ.reduce((a, b) => a + b, 0);
+
+  // 每個數字依序敲一下：照 GPT 的記憶規則更新四個振動模式的權重（順序不同，權重就不同）
+  const MODES = [[2, 3], [4, 2], [3, 5], [6, 3]];
+  let S = { w: [.82, .2, .13, .05], mem: 0, last: 0, count: 0, imp: 0 };
+  const HIST = []; // v2：每敲一下後的板況都留著，前面的畫成淡的殘紋
+  for (const v of SEQ) {
+    const sign = (S.count % 2) ? -1 : 1, on = S.count % 4;
+    const gain = v * .067, mem = .56 * S.mem + .11 * v * sign, vari = (v - S.last) * .053;
+    const w = [S.w[0] * .69 + .35, S.w[1] * .78, S.w[2] * .73, S.w[3] * .68];
+    w[on] += gain; w[(on + 1) % 4] += vari * sign; w[(on + 2) % 4] += mem * .27;
+    S = { w, mem, last: v, count: S.count + 1, imp: S.imp * .72 + Math.abs(v - S.last) * .11 };
+    HIST.push(S);
+  }
+
+  const PI = Math.PI;
+  // 板上的振幅 f 與梯度；鹽粒停在 f≈0（不動的線）附近
+  // v3：圓板。每個模式 = 繞圈 m 瓣 × 徑向 n 圈；敲的順序決定每個模式轉到哪個角度（記憶 mem 推相位）
+  const CMODES = [[2, 2], [3, 1.5], [5, 2.5], [4, 3.5]];
+  function amp(r, t, S) {
+    let f = 0;
+    for (let k = 0; k < 4; k++) {
+      const [m, n] = CMODES[k], ph = S.mem * (0.35 + 0.2 * k) + S.count * 0.11 * k;
+      f += S.w[k] * Math.cos(m * (t - ph)) * Math.cos(PI * n * r) * (1 - 0.3 * r * r);
+    }
+    return f;
+  }
+  function field(x, y, S) {
+    // x、y 在 [0,1]，圓心 (0.5,0.5)，半徑 0.5
+    const X = (x - 0.5) * 2, Y = (y - 0.5) * 2, h = 1e-3;
+    const at = (a, b) => amp(Math.hypot(a, b), Math.atan2(b, a), S);
+    const f = at(X, Y);
+    const fx = (at(X + h, Y) - at(X - h, Y)) / (2 * h) / 2, fy = (at(X, Y + h) - at(X, Y - h)) / (2 * h) / 2;
+    return [f, Math.hypot(fx, fy) + 1e-6];
+  }
+  const inDisc = (x, y) => (x - 0.5) ** 2 + (y - 0.5) ** 2 < 0.25;
+  function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  let W, H, DPR = 1;
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight;
+    DPR = EINK ? 1 : Math.min(2, devicePixelRatio || 1);
+    cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  function draw() {
+    // 網頁版：深灰板、米白鹽粒；電子書版：白底黑粒
+    const bg = EINK ? '#fff' : '#1b1d20', ink = EINK ? '0,0,0' : '236,229,214';
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    const side = Math.min(H - 170, W * 0.53), px0 = W - side - Math.max(48, W * 0.08), py0 = (H - side) / 2;
+    const R = rng(5050 + TOTAL);
+    if (!EINK) { // 網頁版：板面比背景深一階，邊界才不虛
+      ctx.fillStyle = '#121315'; ctx.beginPath(); ctx.arc(px0 + side / 2, py0 + side / 2, side / 2 + 3, 0, 2 * PI); ctx.fill();
+    }
+    ctx.fillStyle = `rgb(${ink})`;
+    const dot = EINK ? 1 : 1.2;
+    // v2：先畫前幾下的殘紋（越早越稀），最後一下最密；線在梯度陡處收細，緩處散成粉
+    const L = HIST.length;
+    HIST.forEach((st, k) => {
+      const last = k === L - 1, age = L - 1 - k;
+      if (!last && age > 4) return;
+      const N = Math.round(side * side * (last ? 1.5 : 0.16 / age));
+      const sig = (last ? 0.0055 : 0.006) + st.imp * 0.0007;
+      const base = last ? 0.0035 : 0;
+      let grSum = 0; for (let j = 0; j < 64; j++) grSum += field(R(), R(), st)[1];
+      const gm = grSum / 64;
+      for (let i = 0; i < N; i++) {
+        const x = R(), y = R();
+        if (!inDisc(x, y)) continue;
+        const [f, gr] = field(x, y, st);
+        const d = Math.abs(f) / gr; // 到不動線的大約距離（板寬為 1）
+        const s = sig * Math.min(3.2, Math.pow(gm / gr, 0.85)); // v4：交叉、緩處堆寬，陡處更細
+        const p = Math.exp(-(d * d) / (2 * s * s)) * 0.92 + base;
+        if (R() < p) ctx.fillRect(px0 + x * side, py0 + y * side, dot, dot);
+      }
+    });
+    // 板緣：一圈細線；被甩出板外的鹽在緣外散成一圈薄粉
+    ctx.strokeStyle = `rgba(${ink},${EINK ? 0.6 : 0.35})`; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(px0 + side / 2, py0 + side / 2, side / 2 + 3, 0, 2 * PI); ctx.stroke();
+    // v4：只在板緣振得大的地方往外噴成扇形，緣上不動的點留白
+    const RS = rng(77 + TOTAL), cx = px0 + side / 2, cy = py0 + side / 2, FIN = HIST[L - 1];
+    if (!EINK) ctx.fillStyle = `rgba(${ink},0.45)`; // 網頁版：板外的鹽暗一點
+    let amax = 1e-6; for (let j = 0; j < 360; j++) amax = Math.max(amax, Math.abs(amp(0.98, j * PI / 180, FIN)));
+    for (let i = 0; i < side * 14; i++) {
+      const t = RS() * 2 * PI, a = Math.abs(amp(0.98, t, FIN)) / amax;
+      if (RS() > a * a * a) continue;
+      const d = side / 2 + 6 + Math.abs(RS() + RS() - 1) * side * 0.09 * a;
+      ctx.fillRect(cx + Math.cos(t) * d, cy + Math.sin(t) * d, dot, dot);
+    }
+    // v4：板外 8 枚細刻度＝8 下敲在哪個角度（第一個模式的相位）、多大力（長度），順序與左欄同
+    ctx.fillStyle = `rgb(${ink})`;
+    HIST.forEach((st, k) => {
+      // v5：刻度長短拉開、強的兩下加粗；刻度與編號先清出一條白底，不被甩粉吃掉
+      const t = -PI / 2 + k * 2 * PI / L + st.mem * 0.35, len = 6 + SEQ[k] * 3.6, r0 = side / 2 + 10;
+      const lw = SEQ[k] >= 9 ? 2 : 1, c = Math.cos(t), s = Math.sin(t), lr = r0 + len + 11;
+      ctx.save(); ctx.strokeStyle = bg; ctx.lineWidth = lw + 6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(cx + c * (r0 - 2), cy + s * (r0 - 2)); ctx.lineTo(cx + c * (r0 + len + 2), cy + s * (r0 + len + 2)); ctx.stroke();
+      ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(cx + c * lr, cy + s * lr, 9, 0, 2 * PI); ctx.fill(); ctx.restore();
+      ctx.fillRect(0, 0, 0, 0);
+      ctx.strokeStyle = `rgb(${ink})`; ctx.lineWidth = lw; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.moveTo(cx + c * r0, cy + s * r0); ctx.lineTo(cx + c * (r0 + len), cy + s * (r0 + len)); ctx.stroke();
+      ctx.font = '11px Consolas, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(k + 1), cx + c * lr, cy + s * lr);
+    });
+    // 數列：左欄一排短刻度，長度是數值，照敲的順序由上往下
+    const lx = 28, ly = py0 + side * 0.36, step = Math.min(22, side * 0.42 / SEQ.length);
+    ctx.fillStyle = `rgb(${ink})`;
+    ctx.font = '10px Consolas, monospace'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    SEQ.forEach((v, k) => { ctx.fillRect(lx + 14, ly + k * step, 4 + v * 9, 2); ctx.fillText(String(k + 1), lx + 8, ly + k * step + 1); });
+    hud(py0, side, ly, step);
+  }
+
+  function hud(py0, side, ly, step) {
+    $('tl').style.cssText = `left:28px;top:${Math.max(14, py0)}px`;
+    $('tl').innerHTML = `<span class="title">止處成紋</span>
+<span class="dim">WHERE THE SALT STOPS</span>
+
+<span class="dim">八個數字依序敲一塊板
+鹽粒停在板上不動的地方
+總數一樣，換個順序
+紋就不一樣</span>`;
+    $('bl').style.cssText = `left:28px;top:${ly + SEQ.length * step + 14}px`;
+    $('bl').innerHTML = `<span class="dim">${SEQ.join(' · ')}</span>
+<span class="big">${TOTAL}</span> <span class="dim">總和</span>`;
+    $('br').style.cssText = `left:28px;bottom:${Math.max(14, py0)}px`;
+    $('br').innerHTML = `<span class="dim">模擬數列 · xxeye · xxeye.github.io/rights</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  }
+
+  setup();
+  if (EINK && innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200);
+  draw();
+  if (!EINK) { let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(); }, 200); }); }
+})();
+</script>
+<script>/* xxeye signature */(() => {
+  console.log('%c' + document.title + '%c\n\u00a9 xxeye \u00b7 All rights reserved \u00b7 https://xxeye.github.io/rights/', 'font:600 13px serif', 'font:11px monospace;color:#888');
+  let k = '';
+  addEventListener('keydown', (e) => {
+    k = (k + (e.key || '')).slice(-5).toLowerCase();
+    if (k !== 'xxeye') return;
+    const d = document.createElement('div');
+    d.textContent = 'xxeye \u00b7 xxeye.github.io/rights';
+    d.style.cssText = 'position:fixed;inset:auto 0 42% 0;text-align:center;font:300 28px/1 Bahnschrift,"Segoe UI",sans-serif;letter-spacing:.3em;color:currentColor;opacity:0;transition:opacity .8s;pointer-events:none;z-index:9;mix-blend-mode:difference;color:#fff';
+    document.body.appendChild(d);
+    requestAnimationFrame(() => { d.style.opacity = '.8'; });
+    setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 900); }, 3500);
+  });
+})();</script>
+</body>
+</html>
