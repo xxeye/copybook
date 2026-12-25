@@ -1,0 +1,19 @@
+Copybook — Rights and licence
+
+© the artist. All rights reserved.
+
+All artworks, images, code, text and data visualisations on this site are protected by copyright.
+
+- Personal viewing is free.
+- Without prior written permission you may not reproduce, redistribute or modify the works, use them commercially (including prints and merchandise), or use them to train, fine-tune or evaluate AI models or to build datasets.
+- Text and data mining is expressly reserved under Article 4(3) of EU Directive 2019/790.
+- Third-party public datasets used by the works keep their own licences, as listed in each work's notes.
+
+作品保留所有權利
+
+本站所有作品、圖像、程式碼、文字與資料視覺化皆受著作權保護。
+
+- 個人欣賞免費。
+- 未經書面同意，不得重製、散布或改作，不得商業使用（含印刷與周邊），也不得用於 AI 模型訓練、微調、評測或建立資料集。
+- 依歐盟指令 2019/790 第 4(3) 條，明確保留文字與資料探勘權利。
+- 作品引用的第三方公開資料集，維持各自授權，見各作品說明。
