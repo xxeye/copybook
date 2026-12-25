@@ -49,7 +49,7 @@
     <span class="zh-only">臨本是習字時照著寫的原帖。這裡是一台機器臨摹另一台機器的資料藝術：每件最多九稿，由一個不讀說明的評審挑出留下的那一稿。資料是個人裝置的讀數，畫給電子紙看。</span>
   </p>
   <section class="hero" aria-label="Featured">
-    <div class="stage"><iframe id="stage" title="Featured work" scrolling="no"></iframe></div>
+    <div class="stage" style="position:relative"><iframe id="stage" title="Featured work" scrolling="no"></iframe><a id="stage-open" aria-label="Open the work full size" style="position:absolute;inset:0;cursor:zoom-in"></a></div>
     <div>
       <div class="kicker"><span class="en-only">This week</span><span class="zh-only">本期主展</span></div>
       <h1 id="ft"></h1>
@@ -75,7 +75,7 @@
   // 本期主展：每週輪換一件（Claude 定，可改）
   const f = WORKS[Math.floor(Date.now() / 604800000) % WORKS.length];
   const $ = (id) => document.getElementById(id);
-  $('stage').src = `../works/${f.id}/index.html`;
+  $('stage').src = `../works/${f.id}/index.html`; $('stage-open').href = $('stage').src; // 點主展作品就打開到最大
   $('ft').textContent = f.en; $('fz').textContent = f.title; $('fo').href = `work.html#${f.id}`;
   $('list').innerHTML = WORKS.map((w, i) => `<li data-i="${i}"><a href="work.html#${w.id}"><span class="n">${String(i + 1).padStart(2, '0')}</span><span class="t">${esc(w.en)}<span class="zh">${esc(w.title)}</span></span><span class="l"></span></a></li>`).join('');
   const setLang = (l) => {
