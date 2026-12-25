@@ -8,6 +8,8 @@
 <style>
   .lang { float: right; } .lang button { margin-left: 4px; }
   #line { max-width: 70ch; }
+  #frame:fullscreen { width: 100vw; height: 100vh; aspect-ratio: auto; border: 0; }
+  #frame:fullscreen iframe { width: 100%; height: 100%; }
   [data-lang="zh"] .en-only { display: none; } [data-lang="en"] .zh-only { display: none; }
 </style>
 </head>
@@ -25,6 +27,7 @@
   <div class="tools" aria-label="View">
     <button id="m-web" aria-pressed="true"></button>
     <button id="m-eink" aria-pressed="false"></button>
+    <button id="fs"></button>
     <span class="sep"></span>
     <span id="presets"></span>
   </div>
@@ -69,12 +72,19 @@
     $('line').textContent = zh ? w.line : (LINES_EN[w.id] || w.line);
     $('tried').textContent = w.tried; $('seen').textContent = w.seen; $('src').textContent = w.src;
     $('h-tried').textContent = L.tried; $('h-seen').textContent = L.seen; $('h-src').textContent = L.src;
-    $('m-web').textContent = L.web; $('m-eink').textContent = L.eink; $('back').textContent = L.back; $('foot').textContent = L.foot;
+    $('m-web').textContent = L.web; $('m-eink').textContent = L.eink; $('fs').textContent = zh ? '全螢幕 ⛶' : 'Full screen ⛶'; $('back').textContent = L.back; $('foot').textContent = L.foot;
     $('art').title = zh ? w.title : w.en;
     $('nav').innerHTML = WORKS.map((x) => `<a class="w" href="#${x.id}"${x === w ? ' aria-current="page"' : ''}>${esc(zh ? x.title : x.en)}</a>`).join(' ');
     $('presets').innerHTML = w.presets.map((p, i) => `<button data-i="${i}">${esc(pname(i))}</button>`).join(' ');
     load();
   }
+  // 全螢幕：能用 Fullscreen API 就讓作品框全螢幕；iPhone 等不支援的，直接打開作品本身（作品頁本來就撐滿視窗）
+  $('fs').addEventListener('click', () => {
+    const fr = $('frame');
+    if (fr.requestFullscreen && document.fullscreenEnabled) fr.requestFullscreen().catch(() => { location.href = $('art').src; });
+    else if (fr.webkitRequestFullscreen) fr.webkitRequestFullscreen();
+    else location.href = $('art').src;
+  });
   $('m-web').addEventListener('click', () => { eink = false; load(); });
   $('m-eink').addEventListener('click', () => { eink = true; load(); });
   $('presets').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { preset = +b.dataset.i; load(); } });
