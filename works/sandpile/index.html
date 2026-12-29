@@ -42,6 +42,8 @@
 <script>
 (() => {
   const Q = new URLSearchParams(location.search);
+  const LL = (zh, en) => Q.get('lang') === 'en' ? en : zh; // ?lang=en 換英文
+  document.documentElement.lang = LL('zh-Hant', 'en');
   const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
   addEventListener('hashchange', () => location.reload());
   document.body.classList.toggle('eink', EINK);
@@ -123,22 +125,22 @@
   }
 
   $('tl').style.cssText = 'left:28px;top:28px';
-  $('tl').innerHTML = `<span class="title">餘粒落在缺口</span>
-<span class="dim">WHAT THE GAP TAKES</span>
+  $('tl').innerHTML = `<span class="title">${LL('餘粒落在缺口', 'What the Gap Takes')}</span>
+<span class="dim">${LL('WHAT THE GAP TAKES', '餘粒落在缺口')}</span>
 
-<span class="dim">沙倒在正中央
-每格滿四粒，就往四鄰各分一粒
-落進缺口的，不再回來</span>`;
+<span class="dim">${LL('沙倒在正中央', 'Sand poured on one spot')}
+${LL('每格滿四粒，就往四鄰各分一粒', 'A cell of four gives one to each side')}
+${LL('落進缺口的，不再回來', 'What falls in the gap stays gone')}</span>`;
   $('bl').style.cssText = 'left:28px;bottom:64px';
   function hud() {
-    $('bl').innerHTML = `<span class="big hero">${Math.round(lost / Math.max(1, poured) * 100)}%</span> <span class="dim">被缺口拿走</span>
-<span class="dim">倒下 ${poured.toLocaleString()} 粒　落進缺口${NARROW ? '' : '或板外'} ${lost.toLocaleString()} 粒</span>
-<span class="dim">留在板上 ${(poured - lost).toLocaleString()} 粒</span>
+    $('bl').innerHTML = `<span class="big hero">${Math.round(lost / Math.max(1, poured) * 100)}%</span> <span class="dim">${LL('被缺口拿走', 'taken by the gap')}</span>
+<span class="dim">${LL(`倒下 ${poured.toLocaleString()} 粒　落進缺口${NARROW ? '' : '或板外'} ${lost.toLocaleString()} 粒`, `${poured.toLocaleString()} poured, ${lost.toLocaleString()} lost`)}</span>
+<span class="dim">${LL(`留在板上 ${(poured - lost).toLocaleString()} 粒`, `${(poured - lost).toLocaleString()} left on the plate`)}</span>
 
-<span class="dim"><i class="sw k3"></i>成片的 3 粒　<i class="sw k2"></i>外圈 2 粒　<i class="sw"></i>其餘</span>`;
+<span class="dim"><i class="sw k3"></i>${LL('成片的 3 粒　', 'solid 3s  ')}<i class="sw k2"></i>${LL('外圈 2 粒　', 'outer 2s  ')}<i class="sw"></i>${LL('其餘', 'the rest')}</span>`;
   }
   $('br').style.cssText = 'left:28px;bottom:22px';
-  $('br').innerHTML = `<span class="dim">模擬讀值 · xxeye${NARROW ? '' : ' · xxeye.github.io/rights'}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+  $('br').innerHTML = `<span class="dim">${LL('模擬讀值', 'Simulated readings')} · xxeye${NARROW ? '' : ' · xxeye.github.io/rights'}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
 
   const TOTAL = GR * 1000;
   if (EINK || matchMedia('(prefers-reduced-motion: reduce)').matches) { pour(TOTAL); draw(); hud(); }

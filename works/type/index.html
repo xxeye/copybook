@@ -21,6 +21,7 @@
   .dim { opacity: .55; }
   .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
   a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+  @media (max-width: 699px) { body:not(.eink) #tr { white-space: pre-line; max-width: 56vw; } body:not(.eink) .title { letter-spacing: .04em; } body:not(.eink) .hud { letter-spacing: .03em; } body:not(.eink) #br { bottom: 10px !important; white-space: pre-line; max-width: calc(100vw - 48px); } }
 </style>
 </head>
 <body>
@@ -35,6 +36,8 @@
 <script>
 (() => {
   const Q = new URLSearchParams(location.search);
+  const LL = (zh, en) => Q.get('lang') === 'en' ? en : zh; // ?lang=en 換英文
+  document.documentElement.lang = LL('zh-Hant', 'en');
   const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
   addEventListener('hashchange', () => location.reload());
   document.body.classList.toggle('eink', EINK);
@@ -100,15 +103,15 @@
 
   function hud(over) {
     $('tl').style.cssText = 'left:24px;top:14px';
-    $('tl').innerHTML = `<span class="title">鉛字</span>
-<span class="dim">TYPE · ONE LINE</span>`;
+    $('tl').innerHTML = `<span class="title">${LL('鉛字', 'Type')}</span>
+<span class="dim">${LL('TYPE · ONE LINE', '鉛字')}</span>`;
     $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
-    $('tr').innerHTML = `<span class="dim">一枚黑字是一件待辦
-灰色矮塊是一則提醒（空鉛，不上墨）</span>`;
+    $('tr').innerHTML = `<span class="dim">${LL('一枚黑字是一件待辦', 'One black sort, one to-do')}
+${LL('灰色矮塊是一則提醒（空鉛，不上墨）', 'One grey blank, one reminder')}</span>`;
     $('bl').style.cssText = 'left:24px;bottom:36px';
-    $('bl').innerHTML = `<span class="big">${TODO}</span> <span class="dim">件待辦${over ? '（只排得下 ' + SLOTS + ' 枚）' : ''}</span>   <span class="big">${REM}</span> <span class="dim">則提醒</span>`;
+    $('bl').innerHTML = `<span class="big">${TODO}</span> <span class="dim">${LL('件待辦', 'to-dos')}${over ? LL('（只排得下 ' + SLOTS + ' 枚）', ' (only ' + SLOTS + ' fit)') : ''}</span>   <span class="big">${REM}</span> <span class="dim">${LL('則提醒', 'reminders')}</span>`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `<span class="dim">模擬讀值</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+    $('br').innerHTML = `<span class="dim">${LL('模擬讀值', 'Simulated readings')}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
 
   setup();

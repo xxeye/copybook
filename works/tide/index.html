@@ -21,6 +21,7 @@
   .dim { opacity: .55; }
   .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
   a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+  @media (max-width: 699px) { body:not(.eink) #tr { white-space: pre-line; max-width: 56vw; } body:not(.eink) .title { letter-spacing: .04em; } body:not(.eink) .hud { letter-spacing: .03em; } body:not(.eink) #br { bottom: 10px !important; white-space: pre-line; max-width: calc(100vw - 48px); } }
 </style>
 </head>
 <body>
@@ -35,6 +36,8 @@
 <script>
 (() => {
   const Q = new URLSearchParams(location.search);
+  const LL = (zh, en) => Q.get('lang') === 'en' ? en : zh; // ?lang=en 換英文
+  document.documentElement.lang = LL('zh-Hant', 'en');
   const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
   addEventListener('hashchange', () => location.reload());
   document.body.classList.toggle('eink', EINK);
@@ -125,15 +128,15 @@
   function hud() {
     const mS = SLEEP.reduce((s, x) => s + x, 0) / 7, mT = TEMP.reduce((s, x) => s + x, 0) / 7;
     $('tl').style.cssText = 'left:24px;top:14px';
-    $('tl').innerHTML = `<span class="title">潮面</span>
-<span class="dim">TIDE · SEVEN DAYS</span>`;
+    $('tl').innerHTML = `<span class="title">${LL('潮面', 'Tide')}</span>
+<span class="dim">${LL('TIDE · SEVEN DAYS', '潮面')}</span>`;
     $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
-    $('tr').innerHTML = `<span class="dim">上半是七天的睡眠，下半是七天的氣溫
-線擠在一起變黑，拉開變白</span>`;
+    $('tr').innerHTML = `<span class="dim">${LL('上半是七天的睡眠，下半是七天的氣溫', 'Top: sleep. Below: temperature')}
+${LL('線擠在一起變黑，拉開變白', 'Pressed, black; apart, white')}</span>`;
     $('bl').style.cssText = 'left:24px;bottom:36px';
-    $('bl').innerHTML = `<span class="big">${mS.toFixed(1)}</span> <span class="dim">小時平均睡眠</span>   <span class="big">${mT.toFixed(1)}</span> <span class="dim">°C 平均氣溫</span>`;
+    $('bl').innerHTML = `<span class="big">${mS.toFixed(1)}</span> <span class="dim">${LL('小時平均睡眠', 'h mean sleep')}</span>   <span class="big">${mT.toFixed(1)}</span> <span class="dim">${LL('°C 平均氣溫', '°C mean')}</span>`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `<span class="dim">模擬讀值</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+    $('br').innerHTML = `<span class="dim">${LL('模擬讀值', 'Simulated readings')}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
 
   setup();
