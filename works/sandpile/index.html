@@ -1,0 +1,182 @@
+<!doctype html>
+<!-- 餘粒落在缺口 · © xxeye · All rights reserved · https://xxeye.github.io/rights/ -->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noai, noimageai">
+<meta name="tdm-reservation" content="1">
+<link rel="license" href="/copybook/LICENSE.txt">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>餘粒落在缺口｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：一天的數量化成沙粒倒在中央，每格滿四粒就往四鄰各分一粒；板上有一個缺口，落進去的沙不再回來。白底電子紙版與配色網頁版。">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  body:not(.eink) { background: #f2eee6; color: #2b2622; }
+  canvas { position: absolute; inset: 0; display: block; image-rendering: pixelated; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 11px/1.5 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .06em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 12px; }
+  .title { font: 600 15px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .dim { color: #61594f; }
+  body.eink .dim { color: inherit; opacity: .8; }
+  .hero { font-size: 92px !important; }
+  body:not(.eink) #stage { cursor: pointer; }
+  @media (max-width: 699px) { body:not(.eink) .hero { font-size: 64px !important; } }
+  .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  .sw { display: inline-block; width: 11px; height: 11px; box-sizing: border-box; border: 1px solid currentColor; vertical-align: -1px; margin-right: 6px; }
+  .sw.k3 { background: currentColor; }
+  .sw.k2 { background: radial-gradient(currentColor 0 .8px, transparent .9px) 0 0 / 3px 3px; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 模擬讀值：grains＝倒下的沙（千粒），gap＝缺口離中心多遠（格），不是即時資料 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const $ = id => document.getElementById(id);
+  const num = (k, d) => (Q.get(k) && isFinite(+Q.get(k))) ? +Q.get(k) : d;
+  const GR = Math.round(clamp(num('grains', 150), 1, 300)), GAP = Math.round(clamp(num('gap', 40), 0, 120));
+
+  // 沙堆：每格滿 4 粒就往上下左右各分一粒；板外與缺口吸走沙
+  const GW = 560, GH = 360; // 格數夠大，沙多也不碰板邊
+  const g = new Int32Array(GW * GH), hole = new Uint8Array(GW * GH);
+  const cx = GW >> 1, cy = GH >> 1;
+  // 缺口：中心右上方一塊斜的長條，GAP 越大離中心越遠
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const u = x - cx - GAP * 0.9, v = y - cy + GAP * 0.45;
+    const a = u * 0.8 + v * 0.6, b = -u * 0.6 + v * 0.8;
+    if (Math.abs(a) < 4 && Math.abs(b) < 26) hole[y * GW + x] = 1;
+  }
+  let lost = 0, poured = 0;
+  const c0 = cy * GW + cx, D = [1, -1, GW, -GW], st = [];
+  // 倒 n 粒並散到穩定。沙堆的結果和分幾批倒無關，所以網頁版逐批倒，最後和電子書版一格不差
+  function pour(n) {
+    poured += n; g[c0] += n; st.push(c0);
+    while (st.length) {
+      const i = st.pop(); if (g[i] < 4) continue;
+      const q = g[i] >> 2; g[i] -= q * 4;
+      const x = i % GW;
+      for (let k = 0; k < 4; k++) {
+        const j = i + D[k];
+        if ((k === 0 && x === GW - 1) || (k === 1 && x === 0) || j < 0 || j >= GW * GH || hole[j]) { lost += q; continue; }
+        g[j] += q; if (g[j] >= 4) st.push(j);
+      }
+    }
+  }
+
+  const W = EINK ? 1200 : innerWidth, H = EINK ? 760 : innerHeight, NARROW = !EINK && W < 700;
+  const C = EINK ? 2 : NARROW ? 1 : (W >= 1800 && H >= 940 ? 3 : 2); // 每格幾像素
+  const cv = $('c'), ctx = cv.getContext('2d');
+  cv.width = W; cv.height = H; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  const BG = EINK ? '#fff' : '#f2eee6';
+  const gapc = EINK ? '#000' : '#b63a26';
+  const ox = Math.round((W - GW * C) / 2 + (NARROW ? 0 : W * 0.13)), oy = Math.round((H - GH * C) / 2 - (NARROW ? H * 0.06 : 0));
+  // 顏色寫成 ABGR（ImageData 的位元組順序）
+  const cBG = EINK ? 0xffffffff : 0xffe6eef2, cINK = EINK ? 0xff000000 : 0xff22262b, cHOLE = EINK ? 0xffffffff : 0xffd8e0ea;
+  const img = ctx.createImageData(GW * C, GH * C), px = new Uint32Array(img.data.buffer), PW = GW * C;
+  const DOT = C === 3 ? 2 : 1;
+  function draw() {
+    px.fill(cBG);
+    const R0 = 0.62 * Math.sqrt(poured * 0.5 / (2.1 * Math.PI)); // 沙堆約略半徑的六成
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+      const i = y * GW + x, n = g[i];
+      let size = 0, col = cINK;
+      if (hole[i]) { size = C; col = cHOLE; } // 缺口：網頁版墊淺暖灰，電子書版就是留白
+      else if (n === 3) {
+        // 內圈的 3 粒要四鄰至少兩格也是 3 粒才畫，只留成片的黑塊
+        if (Math.hypot(x - cx, y - cy) < R0 && (g[i - 1] === 3) + (g[i + 1] === 3) + (g[i - GW] === 3) + (g[i + GW] === 3) < 2) continue;
+        size = C;
+      } else if (n === 2) {
+        // 內圈不畫 2 粒，外圈畫稀點（1 粒一律留白）
+        if (Math.hypot(x - cx, y - cy) < R0 || (C === 1 && (x + y) % 2)) continue;
+        size = DOT;
+      } else continue;
+      for (let v = 0; v < size; v++) for (let u = 0; u < size; u++) px[(y * C + v) * PW + x * C + u] = col;
+    }
+    ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
+    ctx.putImageData(img, ox, oy);
+    // 缺口邊界一圈等距小點，沿長條外緣走一圈，兩端收成半圓
+    const A = 5.5, B = 23, arc = Math.PI * A, per = 4 * B + 2 * arc, cnt = Math.round(per / (C === 1 ? 6 : 4));
+    ctx.fillStyle = gapc;
+    for (let k = 0; k < cnt; k++) {
+      let d = k * per / cnt, a, b;
+      if (d < 2 * B) { a = A; b = -B + d; }
+      else if ((d -= 2 * B) < arc) { a = A * Math.cos(d / A); b = B + A * Math.sin(d / A); }
+      else if ((d -= arc) < 2 * B) { a = -A; b = B - d; }
+      else { d -= 2 * B; a = -A * Math.cos(d / A); b = -B - A * Math.sin(d / A); }
+      const u = a * 0.8 - b * 0.6, v = a * 0.6 + b * 0.8, z = C === 1 ? 1 : C;
+      ctx.fillRect(Math.round(ox + (cx + GAP * 0.9 + u + 0.5) * C) - (z >> 1), Math.round(oy + (cy - GAP * 0.45 + v + 0.5) * C) - (z >> 1), z, z);
+    }
+  }
+
+  $('tl').style.cssText = 'left:28px;top:28px';
+  $('tl').innerHTML = `<span class="title">餘粒落在缺口</span>
+<span class="dim">WHAT THE GAP TAKES</span>
+
+<span class="dim">沙倒在正中央
+每格滿四粒，就往四鄰各分一粒
+落進缺口的，不再回來</span>`;
+  $('bl').style.cssText = 'left:28px;bottom:64px';
+  function hud() {
+    $('bl').innerHTML = `<span class="big hero">${Math.round(lost / Math.max(1, poured) * 100)}%</span> <span class="dim">被缺口拿走</span>
+<span class="dim">倒下 ${poured.toLocaleString()} 粒　落進缺口${NARROW ? '' : '或板外'} ${lost.toLocaleString()} 粒</span>
+<span class="dim">留在板上 ${(poured - lost).toLocaleString()} 粒</span>
+
+<span class="dim"><i class="sw k3"></i>成片的 3 粒　<i class="sw k2"></i>外圈 2 粒　<i class="sw"></i>其餘</span>`;
+  }
+  $('br').style.cssText = 'left:28px;bottom:22px';
+  $('br').innerHTML = `<span class="dim">模擬讀值 · xxeye${NARROW ? '' : ' · xxeye.github.io/rights'}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+
+  const TOTAL = GR * 1000;
+  if (EINK || matchMedia('(prefers-reduced-motion: reduce)').matches) { pour(TOTAL); draw(); hud(); }
+  else {
+    // 網頁版：約 16 秒倒完，每格畫面最多算 10ms；倒完停住，點一下重倒
+    const DUR = 16000;
+    let el = 0, last = 0, raf = 0;
+    const frame = t => {
+      el += Math.min(50, last ? t - last : 16); last = t;
+      const goal = Math.min(TOTAL, Math.round(TOTAL * Math.min(1, el / DUR)) + 400), t0 = performance.now();
+      while (poured < goal && performance.now() - t0 < 10) pour(Math.min(100, goal - poured));
+      draw(); hud();
+      if (poured < TOTAL) raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    addEventListener('click', e => {
+      if (e.target.closest('a')) return;
+      cancelAnimationFrame(raf); g.fill(0); lost = poured = el = last = 0; raf = requestAnimationFrame(frame);
+    });
+    // 手機網址列收合只改一點高度，不重來
+    addEventListener('resize', () => { if (innerWidth !== W || Math.abs(innerHeight - H) > 120) location.reload(); });
+  }
+  if (EINK && innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200);
+})();
+</script>
+<script>/* xxeye signature */(() => {
+  console.log('%c' + document.title + '%c\n\u00a9 xxeye \u00b7 All rights reserved \u00b7 https://xxeye.github.io/rights/', 'font:600 13px serif', 'font:11px monospace;color:#888');
+  let k = '';
+  addEventListener('keydown', (e) => {
+    k = (k + (e.key || '')).slice(-5).toLowerCase();
+    if (k !== 'xxeye') return;
+    const d = document.createElement('div');
+    d.textContent = 'xxeye \u00b7 xxeye.github.io/rights';
+    d.style.cssText = 'position:fixed;inset:auto 0 42% 0;text-align:center;font:300 28px/1 Bahnschrift,"Segoe UI",sans-serif;letter-spacing:.3em;color:currentColor;opacity:0;transition:opacity .8s;pointer-events:none;z-index:9;mix-blend-mode:difference;color:#fff';
+    document.body.appendChild(d);
+    requestAnimationFrame(() => { d.style.opacity = '.8'; });
+    setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 900); }, 3500);
+  });
+})();</script>
+</body>
+</html>
