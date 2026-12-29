@@ -28,5 +28,6 @@ window.LINES_EN = {
   press: 'A morning forme: the warmer the day, the longer the headline; each unread letter presses two lines of type into one black bridge.',
   salt: 'Eight numbers strike a round plate in turn; the salt comes to rest where the plate stays still. Same total, different order, a different pattern.',
   sandpile: 'Sand poured on one spot; any cell that holds four grains gives one to each neighbour. What falls into the gap never comes back.',
+  facets: 'Eight readings cast one after another from the same corner. The total never changes; change the order and another building stands there.',
   dispatch: 'One letter, one line: all enter through one gate; past the switch the unread rise and the read sink, crossing as they go.',
 };

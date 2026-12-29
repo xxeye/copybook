@@ -42,7 +42,7 @@
   $('back').textContent = L.back; $('play').textContent = L.pause; $('o-web').textContent = L.web; $('o-eink').textContent = L.eink; $('fs').textContent = L.fs;
   const show = () => {
     const w = WORKS[i], f = document.createElement('iframe');
-    f.src = `../works/${w.id}/index.html${$('mode').value ? '?mode=eink' : ''}`; f.title = zh ? w.title : w.en; f.tabIndex = -1;
+    f.src = `../works/${w.id}/index.html?${[$('mode').value ? 'mode=eink' : '', zh ? '' : 'lang=en'].filter(Boolean).join('&')}`; f.title = zh ? w.title : w.en; f.tabIndex = -1;
     f.addEventListener('load', () => {
       f.classList.add('on');
       const old = cur; cur = f;

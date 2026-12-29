@@ -63,7 +63,7 @@
   let w, eink = false, preset = 0;
   const pname = (i) => lang === 'zh' ? w.presets[i][0] : (i === 0 ? T.en.snap : T.en.variant(i));
   function load() {
-    const q = w.presets[preset][1], parts = [q, eink ? 'mode=eink' : ''].filter(Boolean).join('&');
+    const q = w.presets[preset][1], parts = [q, eink ? 'mode=eink' : '', lang === 'en' ? 'lang=en' : ''].filter(Boolean).join('&');
     $('art').src = `../works/${w.id}/index.html${parts ? '?' + parts : ''}`; $('open').href = $('art').src; // 點作品就打開到最大
     $('frame').style.background = eink ? '#fff' : '#000'; $('frame').classList.toggle('eink', eink);
     $('m-web').setAttribute('aria-pressed', String(!eink));
