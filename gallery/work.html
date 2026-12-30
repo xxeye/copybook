@@ -14,7 +14,6 @@
   /* 手機直立時，橫的 1200×760 框會被縮得很小：網頁版改成直立的高框（作品會照框的大小重畫） */
   @media (max-width: 760px) and (orientation: portrait) {
     .wrap { padding-left: 10px; padding-right: 10px; }
-    #nav { display: none; } /* 26 個作品名會佔滿第一屏，手機上收起來（回展廳看清單） */
     #frame { aspect-ratio: auto; height: 72vh; }
     #frame.eink { aspect-ratio: 1200 / 760; height: auto; }
   }
@@ -42,7 +41,7 @@
     <span id="presets"></span>
   </div>
   <section class="notes" aria-label="Notes">
-    <p class="en-only" style="grid-column: 1 / -1; opacity: .6">Process notes are in Chinese for now.</p>
+    <p class="en-only" id="zh-notes" style="grid-column: 1 / -1; opacity: .6">Process notes are in Chinese for now.</p>
     <div><h2 id="h-tried"></h2><p id="tried" lang="zh-Hant"></p></div>
     <div><h2 id="h-seen"></h2><p id="seen" lang="zh-Hant"></p></div>
     <div><h2 id="h-src"></h2><p id="src" lang="zh-Hant"></p><p id="params"></p></div>
@@ -51,17 +50,18 @@
 </div>
 <script src="works.js"></script>
 <script src="en.js"></script>
+<script src="notes-en.js"></script>
 <script>
 {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const T = {
-    en: { web: 'Web', eink: 'E-paper', tried: 'What was tried', seen: 'What was seen', src: 'Source and record', back: '← Back to the gallery', foot: 'Data are simulated snapshots', snap: 'Snapshot', variant: (i) => `Variant ${i}`, now: (p) => p ? `Data: ${p} (simulated; edit after ? in the URL)` : 'Data: the original snapshot' },
+    en: { web: 'Web', eink: 'E-paper', tried: 'What was tried', seen: 'What was seen', src: 'Source and record', back: '← Back to the gallery', foot: 'Data are simulated snapshots', now: (p) => p ? `Data: ${p} (simulated; edit after ? in the URL)` : 'Data: the original snapshot' },
     zh: { web: '網頁版', eink: '電子書版', tried: '試了什麼', seen: '看見什麼', src: '來源與紀錄', back: '← 回展廳', foot: '資料是模擬快照', now: (p) => p ? `目前資料：${p}（模擬值，可在網址 ? 後面改）` : '目前資料：模擬快照原值' },
   };
   let lang = 'en'; try { lang = localStorage.getItem('copybook-lang') || 'en'; } catch (e) {}
   let w, eink = false, preset = 0;
-  const pname = (i) => lang === 'zh' ? w.presets[i][0] : (i === 0 ? T.en.snap : T.en.variant(i));
+  const pname = (i) => lang === 'zh' ? w.presets[i][0] : ((PRESETS_EN[w.id] || [])[i] || (i ? `Variant ${i}` : 'Snapshot'));
   function load() {
     const q = w.presets[preset][1], parts = [q, eink ? 'mode=eink' : '', lang === 'en' ? 'lang=en' : ''].filter(Boolean).join('&');
     $('art').src = `../works/${w.id}/index.html${parts ? '?' + parts : ''}`; $('open').href = $('art').src; // 點作品就打開到最大
@@ -80,11 +80,15 @@
     document.title = `${zh ? w.title : w.en}｜Copybook 臨本`;
     $('title').textContent = zh ? w.title : w.en; $('sub').textContent = zh ? w.en : w.title;
     $('line').textContent = zh ? w.line : (LINES_EN[w.id] || w.line);
-    $('tried').textContent = w.tried; $('seen').textContent = w.seen; $('src').textContent = w.src;
+    const N = zh ? null : NOTES_EN[w.id], n = N || w; // 還沒有英文說明的作品，先顯示中文
+    $('zh-notes').hidden = !!N;
+    for (const k of ['tried', 'seen', 'src']) { $(k).textContent = n[k]; $(k).lang = N ? 'en' : 'zh-Hant'; }
     $('h-tried').textContent = L.tried; $('h-seen').textContent = L.seen; $('h-src').textContent = L.src;
     $('m-web').textContent = L.web; $('m-eink').textContent = L.eink; $('fs').textContent = zh ? '全螢幕 ⛶' : 'Full screen ⛶'; $('back').textContent = L.back; $('foot').textContent = L.foot;
     $('art').title = zh ? w.title : w.en;
-    $('nav').innerHTML = WORKS.map((x) => `<a class="w" href="#${x.id}"${x === w ? ' aria-current="page"' : ''}>${esc(zh ? x.title : x.en)}</a>`).join(' ');
+    // 作品名全列出來會佔四行，只放前後兩件；完整清單在展廳首頁
+    const at = WORKS.indexOf(w), to = (d) => WORKS[(at + d + WORKS.length) % WORKS.length], nm = (x) => esc(zh ? x.title : x.en);
+    $('nav').innerHTML = `<a class="w" rel="prev" href="#${to(-1).id}">← ${nm(to(-1))}</a> <a class="w" rel="next" href="#${to(1).id}">${nm(to(1))} →</a>`;
     $('presets').innerHTML = w.presets.map((p, i) => `<button data-i="${i}">${esc(pname(i))}</button>`).join(' ');
     load();
   }
