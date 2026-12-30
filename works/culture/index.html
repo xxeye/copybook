@@ -21,6 +21,7 @@
   .dim { opacity: .55; }
   .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
   a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+  @media (max-width: 699px) { body:not(.eink) #tr { white-space: pre-line; max-width: 56vw; } body:not(.eink) .title { letter-spacing: .04em; } body:not(.eink) .hud { letter-spacing: .03em; } body:not(.eink) #br { bottom: 18px !important; white-space: pre-line; max-width: calc(100vw - 48px); } body:not(.eink) .big { font-size: 20px; } body:not(.eink) #bl { bottom: 60px !important; } body:not(.eink) #tr { display: none; } }
 </style>
 </head>
 <body>
@@ -37,6 +38,8 @@
 <script>
 (() => {
   const Q = new URLSearchParams(location.search);
+  const LL = (zh, en) => Q.get('lang') === 'en' ? en : zh; // ?lang=en 換英文
+  document.documentElement.lang = LL('zh-Hant', 'en');
   const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
   addEventListener('hashchange', () => location.reload());
   document.body.classList.toggle('eink', EINK);
@@ -159,18 +162,18 @@
     // 底部尺
     const ry = H - 14;
     octx.fillStyle = ink + '0.6)'; octx.fillRect(24, ry, W - 48, 1);
-    for (let x = 0; x <= W - 48; x += 20) { const L = x % 100 === 0 ? 6 : 3; octx.fillRect(24 + x, ry - L, 1, L); if (x % 100 === 0) octx.fillText(String(x).padStart(4, '0'), 24 + x, ry - 18); }
+    if (EINK || W >= 700) for (let x = 0; x <= W - 48; x += 20) { const L = x % 100 === 0 ? 6 : 3; octx.fillRect(24 + x, ry - L, 1, L); if (x % 100 === 0) octx.fillText(String(x).padStart(4, '0'), 24 + x, ry - 18); }
   }
 
   const $ = (id) => document.getElementById(id);
   function hud() {
     $('tl').style.cssText = 'left:24px;top:14px';
-    $('tl').innerHTML = `<span class="title">雙槽培養</span>\n<span class="dim">TWO-TANK CULTURE</span>`;
+    $('tl').innerHTML = `<span class="title">${LL('雙槽培養', 'Two-Tank Culture')}</span>\n<span class="dim">${LL('TWO-TANK CULTURE', '雙槽培養')}</span>`;
     $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
     $('bl').style.cssText = 'left:24px;bottom:36px';
-    $('bl').innerHTML = `<span class="big">${mem}%</span>  記憶體 → 槽 A  <span class="dim">f ${A[0].toFixed(4)}  k ${A[1].toFixed(4)}</span>`;
+    $('bl').innerHTML = `<span class="big">${mem}%</span>  ${LL('記憶體 → 槽 A', 'memory → tank A')}  <span class="dim">f ${A[0].toFixed(4)}  k ${A[1].toFixed(4)}</span>`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `<span class="dim">f ${B[0].toFixed(4)}  k ${B[1].toFixed(4)}</span>  槽 B ← 磁碟  <span class="big">${disk}%</span>\n<span class="dim">模擬快照 ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+    $('br').innerHTML = `<span class="dim">f ${B[0].toFixed(4)}  k ${B[1].toFixed(4)}</span>  ${LL('槽 B ← 磁碟', 'tank B ← disk')}  <span class="big">${disk}%</span>\n<span class="dim">${LL('模擬快照', 'Simulated snapshot')} ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
     readout();
   }
   function readout() {
