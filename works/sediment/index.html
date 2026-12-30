@@ -21,6 +21,7 @@
   .dim { opacity: .55; }
   .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
   a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+  @media (max-width: 699px) { body:not(.eink) .title { letter-spacing: .04em; } body:not(.eink) .hud { letter-spacing: .02em; } body:not(.eink) #tr { display: none; } body:not(.eink) .big { font-size: 22px; } body:not(.eink) #bl { bottom: 52px !important; } body:not(.eink) #br { left: 24px !important; right: auto !important; bottom: 20px !important; text-align: left !important; } }
 </style>
 </head>
 <body>
@@ -43,6 +44,8 @@
 <script>
 (() => {
   const Q = new URLSearchParams(location.search);
+  const LL = (zh, en) => Q.get('lang') === 'en' ? en : zh; // ?lang=en 換英文
+  document.documentElement.lang = LL('zh-Hant', 'en');
   const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
   addEventListener('hashchange', () => location.reload());
   document.body.classList.toggle('eink', EINK);
@@ -157,13 +160,13 @@
 
   function hud() {
     $('tl').style.cssText = 'left:24px;top:14px';
-    $('tl').innerHTML = `<span class="title">一週的沉積切面</span>\n<span class="dim">SEVEN DAYS · ONE CORE</span>`;
+    $('tl').innerHTML = `<span class="title">${LL('一週的沉積切面', 'A Week in Section')}</span>\n<span class="dim">${LL('SEVEN DAYS · ONE CORE', '一週的沉積切面')}</span>`;
     $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
     $('tr').innerHTML = `<span class="dim">THICKNESS = STEPS\nGRAINS = MAIL × 6 · SIZE = SLEEP</span>`;
     $('bl').style.cssText = 'left:24px;bottom:36px';
-    $('bl').innerHTML = `<span class="big">${TOTAL}</span> 步 <span class="dim">七日</span>   <span class="big">${MAILS}</span> 封信`;
+    $('bl').innerHTML = `<span class="big">${TOTAL}</span> ${LL('步', 'steps')} <span class="dim">${LL('七日', '7 days')}</span>   <span class="big">${MAILS}</span> ${LL('封信', 'emails')}`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `<span class="dim">模擬 ${DAYS[0].date}–${DAYS[6].date}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+    $('br').innerHTML = `<span class="dim">${LL('模擬', 'Simulated')} ${DAYS[0].date}–${DAYS[6].date}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
 
   setup();

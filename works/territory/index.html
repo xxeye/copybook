@@ -21,6 +21,7 @@
   .dim { opacity: .55; }
   .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
   a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+  @media (max-width: 699px) { body:not(.eink) .title { letter-spacing: .04em; } body:not(.eink) .hud { letter-spacing: .02em; } body:not(.eink) #tr { display: none; } body:not(.eink) .big { font-size: 22px; } body:not(.eink) #bl { bottom: 54px !important; } body:not(.eink) #br { left: 24px !important; right: auto !important; bottom: 8px !important; text-align: left !important; } }
 </style>
 </head>
 <body>
@@ -36,6 +37,8 @@
 <script>
 (() => {
   const Q = new URLSearchParams(location.search);
+  const LL = (zh, en) => Q.get('lang') === 'en' ? en : zh; // ?lang=en 換英文
+  document.documentElement.lang = LL('zh-Hant', 'en');
   const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
   addEventListener('hashchange', () => location.reload());
   document.body.classList.toggle('eink', EINK);
@@ -44,9 +47,9 @@
   // ?todo=&unread=&steps= 可換值測
   const todo = clamp(+(Q.get('todo') ?? D.tasks.todo), 1, 120), unread = clamp(+(Q.get('unread') ?? D.mail_unread), 1, 120), steps = clamp(+(Q.get('steps') ?? D.steps), 100, 20000);
   const FAM = [
-    { name: '待辦', val: todo, n: Math.round(todo * 4), gap: 5, lw: 0.3 },
-    { name: '未讀', val: unread, n: Math.round(unread * 4), gap: 8.5, lw: 0.5 },
-    { name: '步數', val: steps, n: Math.round(steps / 100 * 4), gap: 7, lw: 0.45 },
+    { name: LL('待辦', 'to-dos'), val: todo, n: Math.round(todo * 4), gap: 5, lw: 0.3 },
+    { name: LL('未讀', 'unread'), val: unread, n: Math.round(unread * 4), gap: 8.5, lw: 0.5 },
+    { name: LL('步數', 'steps'), val: steps, n: Math.round(steps / 100 * 4), gap: 7, lw: 0.45 },
   ];
 
   let seed = 7072026;
@@ -150,8 +153,8 @@
     const ink = EINK ? '0,0,0' : '222,234,230';
     ctx.fillStyle = `rgba(${ink},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
     ctx.font = '10px Consolas, monospace'; ctx.textBaseline = 'top'; const ry = H - 14;
-    ctx.fillStyle = `rgba(${ink},0.6)`; ctx.fillRect(24, ry, W - 48, 1);
-    for (let x = 0; x <= W - 48; x += 20) { const T = x % 100 === 0 ? 6 : 3; ctx.fillRect(24 + x, ry - T, 1, T); if (x % 100 === 0) ctx.fillText(String(x).padStart(4, '0'), 24 + x, ry - 18); }
+    ctx.fillStyle = `rgba(${ink},0.6)`; if (EINK || W >= 700) ctx.fillRect(24, ry, W - 48, 1);
+    if (EINK || W >= 700) for (let x = 0; x <= W - 48; x += 20) { const T = x % 100 === 0 ? 6 : 3; ctx.fillRect(24 + x, ry - T, 1, T); if (x % 100 === 0) ctx.fillText(String(x).padStart(4, '0'), 24 + x, ry - 18); }
     // 三族重心放極小的標註，看得出哪塊地是哪件事、數量多少
     ctx.textAlign = 'center'; ctx.fillStyle = `rgba(${ink},0.55)`;
     FAM.forEach((f, k) => { let sx = 0, sy = 0, n = 0; for (let i = 0; i < NS; i++) if (SF[i] === k) { sx += SX[i]; sy += SY[i]; n++; } if (n) ctx.fillText(`${f.name} ${f.val}`, sx / n, TOP + sy / n); });
@@ -162,13 +165,13 @@
   const $ = (id) => document.getElementById(id);
   function hud() {
     $('tl').style.cssText = 'left:24px;top:14px';
-    $('tl').innerHTML = `<span class="title">彼此擠壓</span>\n<span class="dim">THREE TERRITORIES · RELAXED VORONOI</span>`;
+    $('tl').innerHTML = `<span class="title">${LL('彼此擠壓', 'Pressed Together')}</span>\n<span class="dim">${LL('THREE TERRITORIES · RELAXED VORONOI', '彼此擠壓')}</span>`;
     $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
     $('tr').innerHTML = `<span class="dim">CELLS ${NS}   LLOYD ${it}\nINSET ${FAM.map(f => f.gap).join(' / ')} px</span>`;
     $('bl').style.cssText = 'left:24px;bottom:36px';
-    $('bl').innerHTML = `<span class="big">${todo}</span> 待辦 <span class="dim">${FAM[0].n} 格</span>   <span class="big">${unread}</span> 未讀 <span class="dim">${FAM[1].n} 格</span>`;
+    $('bl').innerHTML = `<span class="big">${todo}</span> ${LL('待辦', 'to-dos')} <span class="dim">${FAM[0].n} ${LL('格', 'cells')}</span>   <span class="big">${unread}</span> ${LL('未讀', 'unread')} <span class="dim">${FAM[1].n} ${LL('格', 'cells')}</span>`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `步數 <span class="big">${steps}</span> <span class="dim">${FAM[2].n} 格</span>\n<span class="dim">模擬快照 ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+    $('br').innerHTML = `${LL('步數', 'Steps')} <span class="big">${steps}</span> <span class="dim">${FAM[2].n} ${LL('格', 'cells')}</span>\n<span class="dim">${LL('模擬快照', 'Simulated snapshot')} ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
 
   setup();

@@ -21,6 +21,7 @@
   .dim { opacity: .55; }
   .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
   a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+  @media (max-width: 699px) { body:not(.eink) .title { letter-spacing: .04em; } body:not(.eink) .hud { letter-spacing: .02em; } body:not(.eink) #tr { font-size: 10px; } body:not(.eink) .big { font-size: 22px; } body:not(.eink) #bl { bottom: 52px !important; } body:not(.eink) #br { left: 24px !important; right: auto !important; bottom: 20px !important; text-align: left !important; } }
 </style>
 </head>
 <body>
@@ -43,6 +44,8 @@
 <script>
 (() => {
   const Q = new URLSearchParams(location.search);
+  const LL = (zh, en) => Q.get('lang') === 'en' ? en : zh; // ?lang=en 換英文
+  document.documentElement.lang = LL('zh-Hant', 'en');
   const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
   addEventListener('hashchange', () => location.reload());
   document.body.classList.toggle('eink', EINK);
@@ -144,13 +147,13 @@
   function hud() {
     const avg = (DAYS.reduce((s, d) => s + d.sleep, 0) / 7).toFixed(1), st = DAYS.reduce((s, d) => s + d.steps, 0);
     $('tl').style.cssText = 'left:24px;top:14px';
-    $('tl').innerHTML = `<span class="title">字幅之間</span>\n<span class="dim">WIDTH = SLEEP · STROKE = STEPS</span>`;
+    $('tl').innerHTML = `<span class="title">${LL('字幅之間', 'Between Widths')}</span>\n<span class="dim">${LL('WIDTH = SLEEP · STROKE = STEPS', '字幅之間')}</span>`;
     $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
-    $('tr').innerHTML = `<span class="dim">字越寬睡越久\n線越粗走越多</span>`;
+    $('tr').innerHTML = `<span class="dim">${LL('字越寬睡越久\n線越粗走越多', 'Wider: longer sleep\nHeavier: more steps')}</span>`;
     $('bl').style.cssText = 'left:24px;bottom:36px';
-    $('bl').innerHTML = `<span class="big">${avg}</span> 小時 <span class="dim">平均睡眠</span>   <span class="big">${st}</span> 步 <span class="dim">七日</span>`;
+    $('bl').innerHTML = `<span class="big">${avg}</span> ${LL('小時', 'h')} <span class="dim">${LL('平均睡眠', 'avg sleep')}</span>   <span class="big">${st}</span> ${LL('步', 'steps')} <span class="dim">${LL('七日', '7 days')}</span>`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `<span class="dim">模擬 ${DAYS[0].date}–${DAYS[6].date}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+    $('br').innerHTML = `<span class="dim">${LL('模擬', 'Simulated')} ${DAYS[0].date}–${DAYS[6].date}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
 
   setup();

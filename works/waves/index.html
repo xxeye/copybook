@@ -21,6 +21,7 @@
   .dim { opacity: .55; }
   .big { font: 300 34px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
   a.mode { pointer-events: auto; color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; }
+  @media (max-width: 699px) { body:not(.eink) .title { letter-spacing: .04em; } body:not(.eink) .hud { letter-spacing: .02em; } body:not(.eink) #tr { display: none; } body:not(.eink) .big { font-size: 22px; } body:not(.eink) #bl { bottom: 54px !important; } body:not(.eink) #br { left: 24px !important; right: auto !important; bottom: 8px !important; text-align: left !important; } }
 </style>
 </head>
 <body>
@@ -36,6 +37,8 @@
 <script>
 (() => {
   const Q = new URLSearchParams(location.search);
+  const LL = (zh, en) => Q.get('lang') === 'en' ? en : zh; // ?lang=en 換英文
+  document.documentElement.lang = LL('zh-Hant', 'en');
   const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
   addEventListener('hashchange', () => location.reload());
   document.body.classList.toggle('eink', EINK);
@@ -106,20 +109,20 @@
     });
     ctx.fillStyle = `rgba(${ink},0.5)`; ctx.fillRect(0, TOP - 1, W, 1); ctx.fillRect(0, H - FB, W, 1);
     ctx.font = '10px Consolas, monospace'; ctx.textBaseline = 'top'; const ry = H - 14;
-    ctx.fillStyle = `rgba(${ink},0.6)`; ctx.fillRect(24, ry, W - 48, 1);
-    for (let x = 0; x <= W - 48; x += 20) { const T = x % 100 === 0 ? 6 : 3; ctx.fillRect(24 + x, ry - T, 1, T); if (x % 100 === 0) ctx.fillText(String(x).padStart(4, '0'), 24 + x, ry - 18); }
+    ctx.fillStyle = `rgba(${ink},0.6)`; if (EINK || W >= 700) ctx.fillRect(24, ry, W - 48, 1);
+    if (EINK || W >= 700) for (let x = 0; x <= W - 48; x += 20) { const T = x % 100 === 0 ? 6 : 3; ctx.fillRect(24 + x, ry - T, 1, T); if (x % 100 === 0) ctx.fillText(String(x).padStart(4, '0'), 24 + x, ry - 18); }
   }
 
   const $ = (id) => document.getElementById(id);
   function hud() {
     $('tl').style.cssText = 'left:24px;top:14px';
-    $('tl').innerHTML = `<span class="title">雙源波痕</span>\n<span class="dim">TWO-SOURCE INTERFERENCE</span>`;
+    $('tl').innerHTML = `<span class="title">${LL('雙源波痕', 'Two-Source Interference')}</span>\n<span class="dim">${LL('TWO-SOURCE INTERFERENCE', '雙源波痕')}</span>`;
     $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
     $('tr').innerHTML = `<span class="dim">ψ = Σ r^-½ · e^{i(kr − ωt)}   ISO-PHASE ×${NL} / λ\nNODAL GAPS WHERE |ψ| → 0</span>`;
     $('bl').style.cssText = 'left:24px;bottom:36px';
-    $('bl').innerHTML = `<span class="big">${five}%</span> 5 小時額度剩餘 → 波源 A <span class="dim">λ ${LA.toFixed(1)}</span>`;
+    $('bl').innerHTML = `<span class="big">${five}%</span> ${LL('5 小時額度剩餘 → 波源 A', '5-hour quota left → source A')} <span class="dim">λ ${LA.toFixed(1)}</span>`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `波源 B <span class="dim">λ ${LB.toFixed(1)}</span> ← 每週額度剩餘 <span class="big">${week}%</span>\n<span class="dim">模擬快照 ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+    $('br').innerHTML = `${LL('波源 B', 'Source B')} <span class="dim">λ ${LB.toFixed(1)}</span> ← ${LL('每週額度剩餘', 'weekly quota left')} <span class="big">${week}%</span>\n<span class="dim">${LL('模擬快照', 'Simulated snapshot')} ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
 
   setup(); hud();

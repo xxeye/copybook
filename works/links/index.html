@@ -1,0 +1,237 @@
+<!doctype html>
+<!-- 從未相觸 · © xxeye · All rights reserved · https://xxeye.github.io/rights/ -->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noai, noimageai">
+<meta name="tdm-reservation" content="1">
+<link rel="license" href="/copybook/LICENSE.txt">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>從未相觸｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：八筆讀數分完一整圈，各成一個實心環；每一環都穿過其他七環，誰也沒碰到誰。白底電子紙版與配色網頁版。">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  body:not(.eink) { background: #dfe3df; color: #1d2b2e; }
+  body:not(.eink) #stage { cursor: pointer; }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+  .hud { position: absolute; font: 14px/1.6 Consolas, "SF Mono", Menlo, monospace; letter-spacing: .04em; white-space: pre; pointer-events: none; }
+  .title { font: 600 27px/1.3 "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif; letter-spacing: .12em; }
+  .small { font-size: 12px; }
+  .hero { font: 300 92px/1 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.03em; margin-left: -5px; }
+  @media (max-width: 699px) { body:not(.eink) .hero { font-size: 60px; } body:not(.eink) .title { font-size: 22px; letter-spacing: .04em; } body:not(.eink) .hud { font-size: 12px; } }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; }
+  body:not(.eink) a.mode { border-bottom: 1px solid currentColor; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="gl"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud small" id="br"></div>
+</div>
+<!-- 模擬讀值：v＝八筆讀數（逗號分開，順序有意義），不是即時資料 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search), num = (k, d) => Q.has(k) && isFinite(+Q.get(k)) ? +Q.get(k) : d;
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink', EN = Q.get('lang') === 'en';
+  document.documentElement.lang = EN ? 'en' : 'zh-Hant';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const $ = id => document.getElementById(id);
+  let V = (Q.get('v') || '').split(',').map(Number).filter(x => isFinite(x) && x > 0).slice(0, 8).map(x => Math.min(99, x));
+  if (V.length < 3) V = [4.2, 6.1, 3.7, 10.2, 2.3, 7.8, 9.1, 6.6];
+  const W = EINK ? 1200 : innerWidth, H = EINK ? 760 : innerHeight, NARROW = !EINK && W < 700;
+
+  // 霍普夫纖維：球面上一個點，對應空間裡一個圓；球面上兩個點不重合，兩個圓就互相穿過、永不相交。
+  // 八筆讀數分完球面赤道一整圈，各佔一個圓盤（寬＝讀數的份），圓盤彼此不碰，八個環也就彼此不碰。
+  const FILL = num('fill', .54);
+  function discs(vals) {
+    const s = vals.reduce((a, b) => a + b, 0); let c = 0;
+    return vals.map(v => { const w = v / s * 2 * Math.PI, lon = c + w / 2; c += w; return [lon, Math.min(w / 2, 1.2) * FILL]; });
+  }
+  const FS = `precision highp float;
+uniform vec4 D[8]; uniform vec2 R; uniform vec4 CAM; uniform vec3 POSE; uniform vec2 OFF; uniform vec3 L; uniform vec3 COL[8];
+const float INK = ${EINK ? '1.' : '0.'}, WMAX = ${num('wm', .8).toFixed(3)}, TLO = ${num('t0', .04).toFixed(3)}, THI = ${num('t1', 1.18).toFixed(3)}, FAR = ${num('far', .34).toFixed(3)}, SPARSE = ${num('sp', -1).toFixed(3)}, JIT = ${num('jit', .16).toFixed(3)};
+mat3 cam;
+vec3 hopf(vec3 p, out float ph) {
+  float m = dot(p, p); vec4 q = vec4(2. * p, m - 1.) / (1. + m);
+  float c = cos(POSE.x), s = sin(POSE.x); // 四維裡斜一下，環才會一邊粗一邊細
+  q = vec4(c * q.x - s * q.w, q.y, q.z, s * q.x + c * q.w);
+  ph = atan(q.y, q.x);
+  vec3 h = vec3(2. * (q.x * q.z + q.y * q.w), 2. * (q.y * q.z - q.x * q.w), q.x * q.x + q.y * q.y - q.z * q.z - q.w * q.w);
+  float a = POSE.y; h.xy = mat2(cos(a), sin(a), -sin(a), cos(a)) * h.xy;
+  return h;
+}
+float field(vec3 p, out float id) {
+  float ph; vec3 h = hopf(p, ph); float best = 9.; id = 0.;
+  for (int k = 0; k < 8; k++) { if (D[k].w <= 0.) continue;
+    float d = .5 * (acos(clamp(dot(h, D[k].xyz), -.99999, .99999)) - D[k].w);
+    if (d < best) { best = d; id = float(k); } }
+  float m = dot(p, p);
+  return best * (1. + m) * .5 / (1. + max(best, 0.) * sqrt(m));
+}
+vec3 normal(vec3 p) { float i; vec2 e = vec2(1., -1.) * 6e-4;
+  return normalize(e.xyy * field(p + e.xyy, i) + e.yyx * field(p + e.yyx, i) + e.yxy * field(p + e.yxy, i) + e.xxx * field(p + e.xxx, i)); }
+float shadow(vec3 p, vec3 l) { float t = .03, i, r = 1.;
+  for (int n = 0; n < 48; n++) { float d = field(p + l * t, i); if (d < .001) return 0.; r = min(r, 7. * d / t); t += clamp(d * .8, .01, .5); if (t > 9.) break; }
+  return r; }
+vec4 shade(vec2 q) {
+  vec2 u = (q - OFF) * CAM.z; float px = CAM.z;
+  vec3 dir = cam[2], ro = cam[0] * u.x - cam[1] * u.y - dir * 12.;
+  float t = 2., id = 0., prev = 9., lw = px * 1.6; bool hit = false, halo = false;
+  for (int n = 0; n < 150; n++) {
+    float d = field(ro + dir * t, id);
+    if (d < px * .25) { hit = true; break; }
+    if (INK > .5 && d > prev) { if (prev < lw) return vec4(0., 0., 0., 1.); if (prev < px * 5.5) halo = true; } // 擦邊而過＝輪廓線，再外面一圈留白
+    prev = d; t += clamp(d * .75, px * .3, .6); if (t > 24.) break;
+  }
+  if (!hit) return vec4(0.);
+  if (halo) return vec4(1.);
+  vec3 p = ro + dir * t, n = normal(p); float dif = dot(n, L), sh = dif > 0. ? shadow(p + n * .01, L) : 0.;
+  float ph; vec3 h = hopf(p, ph);
+  float tone = max(dif, 0.) * sh;
+  // 橫切環身的刻線：照弧長等距，環變粗就從兩條中間長出新的一條
+  // 後層的環線距減半、線變細，成一片勻的中灰，前層的粗刻線才跳得出來
+  float back = INK* smoothstep(-.1, .7, t - 12.);
+  float lv = log2(.5 * (1. + dot(p, p)) / px / CAM.w) - SPARSE * back, n0 = exp2(floor(lv)), f = lv - floor(lv);
+  float x = fract(ph / 6.2831853 * n0 * 6.), de = min(x, 1. - x), od = abs(x - .5);
+  if (INK > .5) {
+    float NL = n0 * 6., v = ph / 6.2831853 * NL, cap = mix(1., FAR, back), jk = JIT * smoothstep(.12, .45, tone);
+    // 每條線的收尾各自錯開一點，明暗交界才不會切成齊邊；越暗越粗；遠側的環淡成中灰，前後才分得開
+    vec2 jt = tone + jk * (fract(sin(mod(vec2(floor(v + .5), floor(v) + .5), NL) * 12.9898 + id * 78.233) * 43758.5453) - .5);
+    vec2 w = min(WMAX * (1. - smoothstep(TLO, THI, jt)), cap);
+    float P = 3.14159265 * (1. + dot(p, p)) / NL / px, a = w.x * (.5 - .25 * f), b = w.y * .25 * f; // P：線距（像素）
+    if (a * P < .24) a = 0.; if (b * P < .24) b = 0.;     // 太細的線不印
+    if ((.5 - a - b) * P < .45) return vec4(0., 0., 0., 1.); // 太細的白縫填黑
+    return vec4(vec3(de < a || od < b ? 0. : 1.), 1.);
+  }
+  float c = 1. - 2. * min(de, od + .5 * (1. - f));
+  vec3 base = vec3(0.); for (int k = 0; k < 8; k++) if (float(k) == id) base = COL[k];
+  vec3 amb = mix(vec3(.20, .27, .36), vec3(.50, .50, .46), n.z * .5 + .5);
+  float rim = pow(1. - abs(dot(n, dir)), 3.), sp = pow(max(dot(reflect(dir, n), L), 0.), 40.);
+  vec3 o = base * (amb + vec3(1.02, .95, .84) * tone) + sp * sh * .25 + rim * .07;
+  o *= 1. - .10 * smoothstep(.72, .86, c);
+  return vec4(o, 1.);
+}
+void main() {
+  float a = CAM.x, e = CAM.y;
+  vec3 f = -vec3(cos(e) * cos(a), cos(e) * sin(a), sin(e)), r = normalize(cross(f, vec3(0., 0., 1.))), up = cross(r, f);
+  float ro = POSE.z; cam = mat3(r * cos(ro) + up * sin(ro), up * cos(ro) - r * sin(ro), f);
+  vec2 q = vec2(gl_FragCoord.x, R.y - gl_FragCoord.y); vec4 s = vec4(0.);
+  const int NS = ${EINK ? 3 : 2};
+  for (int i = 0; i < NS; i++) for (int j = 0; j < NS; j++) { vec4 c = shade(q + (vec2(float(i), float(j)) + .5) / float(NS) - .5); s += vec4(c.rgb * c.a, c.a); }
+  s /= float(NS * NS);
+  vec3 bg = INK > .5 ? vec3(1.) : mix(vec3(.90, .915, .89), vec3(.80, .83, .82), q.y / R.y);
+  gl_FragColor = vec4(s.rgb + bg * (1. - s.a), 1.);
+}`;
+  const T = EN
+    ? { a: `${V.length === 8 ? 'Eight' : V.length} readings share one turn`, b: 'Each ring threads all the others', c: 'and touches none', sim: 'Simulated readings', mode: EINK ? 'Web' : 'E-paper', tap: 'Click for another order' }
+    : { a: `${V.length === 8 ? '八' : V.length + ' '}筆讀數，分完一整圈`, b: '每一環都穿過其他環', c: '誰也沒碰到誰', sim: '模擬讀值', mode: EINK ? '網頁版' : '電子書版', tap: '點一下換個順序' };
+  function hud(vals) {
+    $('tl').style.cssText = NARROW ? 'left:18px;top:18px' : 'left:32px;top:28px';
+    $('tl').innerHTML = EN ? '<span class="title">Linked, Never Touching</span>\n<span class="small">從未相觸</span>' : '<span class="title">從未相觸</span>\n<span class="small">LINKED, NEVER TOUCHING</span>';
+    $('bl').style.cssText = NARROW ? 'left:18px;bottom:52px' : 'left:32px;bottom:70px';
+    $('bl').innerHTML = `<span class="hero">${vals.reduce((a, b) => a + b, 0).toFixed(1)}</span>
+${T.a}
+${T.b}
+${T.c}${EINK ? '' : `\n${T.tap}`}
+
+${vals.map(v => v.toFixed(1)).join(' ')}`;
+    $('br').style.cssText = NARROW ? 'left:18px;bottom:18px' : 'left:32px;bottom:28px';
+    $('br').innerHTML = `${T.sim} · xxeye${NARROW ? '' : ' · xxeye.github.io/rights'}  <a class="mode" href="${EINK ? '#web' : '#eink'}">${T.mode} ↗</a>`;
+  }
+  hud(V);
+
+  const gc = $('gl'), gl = gc.getContext('webgl', { antialias: false, preserveDrawingBuffer: EINK });
+  if (!gl) { $('br').insertAdjacentText('afterbegin', EN ? 'Needs WebGL · ' : '這件需要 WebGL · '); return; }
+  let G = EINK ? 1 : Math.min(1.5, devicePixelRatio || 1);
+  gc.width = Math.round(W * G); gc.height = Math.round(H * G);
+  const regrid = g => { G = g; gc.width = Math.round(W * G); gc.height = Math.round(H * G); gl.viewport(0, 0, gc.width, gc.height); gl.uniform2f(U('R'), gc.width, gc.height); };
+  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; };
+  const pr = gl.createProgram();
+  gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }'));
+  gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr); gl.viewport(0, 0, gc.width, gc.height);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const U = n => gl.getUniformLocation(pr, n), uD = U('D[0]'), uCAM = U('CAM'), uOFF = U('OFF'), uPOSE = U('POSE');
+  gl.uniform2f(U('R'), gc.width, gc.height);
+  const l = [num('lx', -.6), num('ly', -.6), num('lz', 1)], ll = Math.hypot(...l); gl.uniform3f(U('L'), ...l.map(q => q / ll));
+  const PAL = ['c8553d', 'e9dcc3', '2f5d62', 'd99a3b', '2c3e4e', '8d9f98', '7f2f2a', '5b8a8a'];
+  gl.uniform3fv(U('COL[0]'), new Float32Array(PAL.flatMap(h => [0, 2, 4].map(i => (parseInt(h.slice(i, i + 2), 16) / 255) ** 1.25))));
+  // 沿每個環的表面取點，算出投影後的外框，拿來置中和縮放
+  function box(D, tilt, spin, az, el, roll) {
+    const f = [-Math.cos(el) * Math.cos(az), -Math.cos(el) * Math.sin(az), -Math.sin(el)], n = Math.hypot(f[0], f[1]);
+    const r0 = [f[1] / n, -f[0] / n, 0], u0 = [r0[1] * f[2], -r0[0] * f[2], r0[0] * f[1] - r0[1] * f[0]];
+    const cr = Math.cos(roll), sr = Math.sin(roll), R = r0.map((q, i) => q * cr + u0[i] * sr), P = u0.map((q, i) => q * cr - r0[i] * sr);
+    const ct = Math.cos(tilt), st = Math.sin(tilt), o = [1e9, -1e9, 1e9, -1e9];
+    for (const [lon, r] of D) for (let i = 0; i < 12; i++) {
+      const a = i / 12 * 2 * Math.PI, x = Math.cos(r), y = Math.sin(r) * Math.cos(a), hz = Math.sin(r) * Math.sin(a);
+      const e = Math.acos(hz) / 2, th = lon + Math.atan2(y, x) - spin, c1 = Math.cos(e), c2 = Math.sin(e);
+      for (let j = 0; j < 72; j++) {
+        const ph = j / 72 * 2 * Math.PI, qx = c1 * Math.cos(ph), qy = c1 * Math.sin(ph), qz = c2 * Math.cos(ph - th), qw = c2 * Math.sin(ph - th);
+        const k = 1 - (ct * qw - st * qx), p = [(ct * qx + st * qw) / k, qy / k, qz / k];
+        const u = p[0] * R[0] + p[1] * R[1] + p[2] * R[2], v = -(p[0] * P[0] + p[1] * P[1] + p[2] * P[2]);
+        o[0] = Math.min(o[0], u); o[1] = Math.max(o[1], u); o[2] = Math.min(o[2], v); o[3] = Math.max(o[3], v);
+      }
+    }
+    return o;
+  }
+  // 回傳 [每像素的空間單位, 外框中心 u, v]
+  const fit = b => [Math.max((b[1] - b[0]) / (W * (NARROW ? .9 : .58)), (b[3] - b[2]) / (H * (NARROW ? .5 : .88))) / G, (b[0] + b[1]) / 2, (b[2] + b[3]) / 2];
+  const CX = W * num('cx', NARROW ? .5 : .635), CY = H * num('cy', NARROW ? .4 : .5);
+  function draw(D, tilt, spin, az, el, roll, F) {
+    const f = new Float32Array(32); D.forEach(([lon, r], k) => f.set([Math.cos(lon), Math.sin(lon), 0, r], k * 4));
+    gl.uniform4fv(uD, f); gl.uniform4f(uCAM, az, el, F[0], num('n', 9) * G); gl.uniform3f(uPOSE, tilt, spin, roll);
+    gl.uniform2f(uOFF, CX * G - F[1] / F[0], CY * G - F[2] / F[0]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  const TILT = num('tilt', .15), SPIN = num('spin', 4), AZ = num('az', -.9), EL = num('el', 1.25), ROLL = num('roll', 0);
+  if (EINK || matchMedia('(prefers-reduced-motion: reduce)').matches) { const D = discs(V), p = [TILT, SPIN, AZ, EL, ROLL]; draw(D, ...p, fit(box(D, ...p))); }
+  else {
+    // 環慢慢流過彼此；點一下，環收細、換位、再長回來
+    let from = discs(V), to = from, t0 = -1e9, vals = V.map((v, k) => k), view = null, last = 0, slow = 0, cnt = 0;
+    const ez = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+    const frame = now => {
+      // 顯示卡太慢（每 24 格平均超過 30ms）就降解析度；超過 0.4 秒的間隔是分頁在背景，不算
+      const dt = now - last;
+      if (dt < 400) { slow += dt; if (++cnt === 24) { if (slow / 24 > 30 && G > .5) { const g = Math.max(.5, G * .75); if (view) view[0] *= G / g; regrid(g); } slow = cnt = 0; } }
+      const t = (now - t0) / 1000, m = ez((t - .8) / 1.4), g = t < .8 ? 1 - .88 * ez(t / .8) : t < 2.2 ? .12 : .12 + .88 * ez((t - 2.2) / 1.6);
+      const D = from.map((a, k) => [a[0] + (to[k][0] - a[0]) * m, (t < 1.5 ? a[1] : to[k][1]) * g]), s = now / 1000;
+      const p = [TILT + .06 * Math.sin(s * .13), SPIN + s * .07, AZ + .1 * Math.sin(s * .09), EL, ROLL], v = fit(box(from.map((a, k) => [D[k][0], a[1]]), ...p));
+      const e = 1 - Math.exp(-Math.min(60, now - last) / 700); last = now; // 鏡頭慢慢跟上
+      view = view ? view.map((q, i) => q + (v[i] - q) * e) : v;
+      draw(D, ...p, view);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    addEventListener('click', e => {
+      if (e.target.closest('a') || performance.now() - t0 < 4000) return;
+      from = to; const o = [...vals];
+      for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
+      vals = o; const nd = discs(o.map(i => V[i])); to = V.map((_, k) => nd[o.indexOf(k)]); t0 = performance.now(); hud(o.map(i => V[i]));
+    });
+    addEventListener('resize', () => { if (innerWidth !== W || Math.abs(innerHeight - H) > 120) location.reload(); });
+  }
+  if (EINK && innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200);
+})();
+</script>
+<script>/* xxeye signature */(() => {
+  console.log('%c' + document.title + '%c\n\u00a9 xxeye \u00b7 All rights reserved \u00b7 https://xxeye.github.io/rights/', 'font:600 13px serif', 'font:11px monospace;color:#888');
+  let k = '';
+  addEventListener('keydown', (e) => {
+    k = (k + (e.key || '')).slice(-5).toLowerCase();
+    if (k !== 'xxeye') return;
+    const d = document.createElement('div');
+    d.textContent = 'xxeye \u00b7 xxeye.github.io/rights';
+    d.style.cssText = 'position:fixed;inset:auto 0 42% 0;text-align:center;font:300 28px/1 Bahnschrift,"Segoe UI",sans-serif;letter-spacing:.3em;color:currentColor;opacity:0;transition:opacity .8s;pointer-events:none;z-index:9;mix-blend-mode:difference;color:#fff';
+    document.body.appendChild(d);
+    requestAnimationFrame(() => { d.style.opacity = '.8'; });
+    setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 900); }, 3500);
+  });
+})();</script>
+</body>
+</html>
