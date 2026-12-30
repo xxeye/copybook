@@ -43,6 +43,9 @@
   const Q = new URLSearchParams(location.search);
   // 模式用 #eink 切換（Artifact 不傳查詢字串）；?mode=eink 給本機預覽用
   const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  const EN = Q.get('lang') === 'en', LL = (zh, en) => EN ? en : zh;
+  document.documentElement.lang = EN ? 'en' : 'zh-Hant';
+  const NAR = !EINK && innerWidth < 700;   // 手機：不畫刻度尺、不顯示右上參數，字分行放
   addEventListener('hashchange', () => location.reload());
   document.body.classList.toggle('eink', EINK);
   const D = JSON.parse(document.getElementById('data').textContent);
@@ -252,6 +255,7 @@
       octx.fillStyle = EINK ? '#fff' : '#07090a'; octx.fillRect(e.x + R + 4, e.y - R - 13, 9, 12);
       octx.fillStyle = ink + '1)'; octx.fillText(n, e.x + R + 5, e.y - R - 3);
     }
+    if (NAR) return;
     // 底部標尺：整數像素、10px 字
     octx.strokeStyle = ink + (EINK ? '0.8)' : '0.45)'); octx.lineWidth = 1;
     const y = H - 14;
@@ -267,21 +271,21 @@
   function writeHud() {
     const $ = (id) => document.getElementById(id);
     $('tl').style.cssText = 'left:24px;top:22px';
-    $('tl').innerHTML = '<span class="title">風穿過數字</span>\n<span class="dim">WIND THROUGH NUMERALS</span>';
-    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tl').innerHTML = LL('<span class="title">風穿過數字</span>\n<span class="dim">WIND THROUGH NUMERALS</span>', '<span class="title">Wind Through the Numbers</span>\n<span class="dim">風穿過數字</span>');
+    $('tr').style.cssText = NAR ? 'display:none' : 'right:24px;top:10px;text-align:right';
     $('tr').innerHTML = '<span class="dim">CURL-NOISE ADVECTION\nψ = U·y + A·fbm + ΣΓ·R·e^(−r²/R²)\nv = ( ∂ψ/∂y , −∂ψ/∂x )</span>';
     // 標籤移到下方資訊帶（Gemini #2），流場上只留 ①② 小記號
     $('lab1').style.display = $('lab2').style.display = 'none';
-    $('br').style.cssText = 'right:24px;bottom:50px;text-align:right';
-    $('br').innerHTML = `<span class="dim">模擬快照 ${D.date} ${D.time}</span>\n<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
-    $('bl').style.cssText = 'left:24px;bottom:50px';
+    $('br').style.cssText = NAR ? 'left:24px;bottom:14px' : 'right:24px;bottom:50px;text-align:right';
+    $('br').innerHTML = `<span class="dim">${LL('模擬快照', 'Simulated')} ${D.date} ${D.time}</span>${NAR ? '  ' : '\n'}<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
+    $('bl').style.cssText = NAR ? 'left:24px;bottom:42px' : 'left:24px;bottom:50px';
     updateReadout(0, 0);
   }
   function updateReadout(t, n) {
     const v1 = L.e1 || L.v1, v2 = L.e2 || L.v2;  // 座標報渦眼，跟畫面標記一致
     document.getElementById('bl').innerHTML =
-      `[1] 風扇轉速 ${D.pi.fan_rpm} RPM  →  Γ₁ ${fmt(v1.g)} <span class="dim">@ (${v1.x | 0}, ${v1.y | 0})</span>\n` +
-      `[2] ${D.weather.location} 室外溫度 ${D.weather.temperature_c} °C  →  Γ₂ ${fmt(v2.g)} <span class="dim">@ (${v2.x | 0}, ${v2.y | 0})</span>`;
+      `[1] ${LL('風扇轉速', 'Fan speed')} ${D.pi.fan_rpm} RPM  →  Γ₁ ${fmt(v1.g)}${NAR ? '' : ` <span class="dim">@ (${v1.x | 0}, ${v1.y | 0})</span>`}\n` +
+      `[2] ${LL(D.weather.location + ' 室外溫度', 'Outdoor temp')} ${D.weather.temperature_c} °C  →  Γ₂ ${fmt(v2.g)}${NAR ? '' : ` <span class="dim">@ (${v2.x | 0}, ${v2.y | 0})</span>`}`;
     document.getElementById('tr').innerHTML = `<span class="dim">CURL-NOISE ADVECTION   ${EINK ? `STREAMLINES ${n}` : `PARTICLES ${n}`}   t ${t.toFixed(3)}\nψ = U·y + A·fbm + ΣΓ·R·e^(−r²/R²)\nv = ( ∂ψ/∂y , −∂ψ/∂x )</span>`;
   }
 

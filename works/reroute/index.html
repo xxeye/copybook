@@ -38,6 +38,9 @@
   const Q = new URLSearchParams(location.search);
   // 模式用 #eink 切換（Artifact 不傳查詢字串）；?mode=eink 給本機預覽用
   const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  const EN = Q.get('lang') === 'en', LL = (zh, en) => EN ? en : zh;
+  document.documentElement.lang = EN ? 'en' : 'zh-Hant';
+  const NAR = !EINK && innerWidth < 700;   // 手機：不畫刻度尺、不顯示右上參數，字分行放
   addEventListener('hashchange', () => location.reload());
   document.body.classList.toggle('eink', EINK);
   const D = JSON.parse(document.getElementById('data').textContent);
@@ -77,9 +80,9 @@
     const fy0 = TOP + 30, fy1 = H - FB - 30;
     inlet = { x: W * 0.07, y: (fy0 + fy1) / 2 };
     outs = [
-      { n: 1, id: '待辦', v: todo, u: '', w: clamp(todo / 30, 0.15, 2), x: W * 0.9, y: fy0 + (fy1 - fy0) * 0.16 },
-      { n: 2, id: '未讀信', v: mail, u: '', w: clamp(mail / 30, 0.15, 2), x: W * 0.91, y: fy0 + (fy1 - fy0) * 0.55 },
-      { n: 3, id: '行事曆', v: cal, u: ' h', w: clamp(cal / 8, 0.15, 2), x: W * 0.88, y: fy0 + (fy1 - fy0) * 0.88 },
+      { n: 1, id: LL('待辦', 'To-dos'), v: todo, u: '', w: clamp(todo / 30, 0.15, 2), x: W * 0.9, y: fy0 + (fy1 - fy0) * 0.16 },
+      { n: 2, id: LL('未讀信', 'Unread'), v: mail, u: '', w: clamp(mail / 30, 0.15, 2), x: W * 0.91, y: fy0 + (fy1 - fy0) * 0.55 },
+      { n: 3, id: LL('行事曆', 'Calendar'), v: cal, u: ' h', w: clamp(cal / 8, 0.15, 2), x: W * 0.88, y: fy0 + (fy1 - fy0) * 0.88 },
     ];
     // 空谷：中央一塊不能走的地；大小隨記憶體占用（越滿越大），輪廓由噪聲長
     valley = { x: W * 0.52, y: (fy0 + fy1) / 2, r: Math.min(W, H) * (0.12 + 0.16 * clamp(mem / 100, 0, 1)) };
@@ -200,8 +203,8 @@
     }
     octx.stroke();
     octx.font = mono(10); octx.textAlign = 'center';
-    octx.fillStyle = ink + '0.7)'; octx.fillText('空谷', valley.x, valley.y - 4);
-    octx.fillStyle = ink + '0.45)'; octx.fillText(`記憶體 ${mem}%  r ${Math.round(valley.r)}`, valley.x, valley.y + 10);
+    octx.fillStyle = ink + '0.7)'; octx.fillText(LL('空谷', 'Empty valley'), valley.x, valley.y - 4);
+    octx.fillStyle = ink + '0.45)'; octx.fillText(`${LL('記憶體', 'Memory')} ${mem}%  r ${Math.round(valley.r)}`, valley.x, valley.y + 10);
     octx.textAlign = 'left';
     // 入口、出口：細十字＋小編號，數值移到下方資訊帶
     const mark = (x, y, tag) => { octx.strokeStyle = ink + '0.9)'; octx.lineWidth = 0.8; octx.beginPath();
@@ -211,6 +214,7 @@
       octx.fillRect(x + 12, y - 21, w + 4, 12); octx.fillStyle = ink + '1)'; octx.fillText(tag, x + 14, y - 11); };
     mark(inlet.x, inlet.y, 'IN');
     for (const o of outs) mark(o.x, o.y, String(o.n));
+    if (NAR) return;
     // 底部尺
     const y = H - 14; octx.strokeStyle = ink + (EINK ? '0.8)' : '0.45)'); octx.lineWidth = 1; octx.beginPath();
     octx.moveTo(24, y + 0.5); octx.lineTo(W - 24, y + 0.5);
@@ -223,13 +227,14 @@
   function writeHud() {
     const $ = (id) => document.getElementById(id);
     $('tl').style.cssText = 'left:24px;top:22px';
-    $('tl').innerHTML = '<span class="title">空谷改道</span>\n<span class="dim">REROUTE AROUND THE EMPTY VALLEY</span>';
-    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
-    $('bl').style.cssText = 'left:24px;bottom:50px';
-    const f = (o) => `[${o.n}] ${o.id} ${o.v}${o.u} <span class="dim">拉力 ${o.w.toFixed(2)}</span>`;
-    $('bl').innerHTML = `<span style="font-size:26px;line-height:1;letter-spacing:-0.02em">${steps}</span> 步  [IN] <span class="dim">→ 終點 ${Math.round(1500 + 2500 * clamp(steps / 10000, 0, 1.2))}</span>    ${f(outs[0])}\n${f(outs[1])}    ${f(outs[2])}`;
-    $('br').style.cssText = 'right:24px;bottom:50px;text-align:right';
-    $('br').innerHTML = `<span class="dim">模擬快照 ${D.date} ${D.time}</span>\n<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+    $('tl').innerHTML = LL('<span class="title">空谷改道</span>\n<span class="dim">REROUTE AROUND THE EMPTY VALLEY</span>', '<span class="title">Reroute Around the Empty Valley</span>\n<span class="dim">空谷改道</span>');
+    $('tr').style.cssText = NAR ? 'display:none' : 'right:24px;top:10px;text-align:right';
+    $('bl').style.cssText = NAR ? 'left:24px;bottom:42px' : 'left:24px;bottom:50px';
+    const f = (o) => `[${o.n}] ${o.id} ${o.v}${o.u} <span class="dim">${LL('拉力', 'pull')} ${o.w.toFixed(2)}</span>`;
+    $('bl').innerHTML = `<span style="font-size:26px;line-height:1;letter-spacing:-0.02em">${steps}</span> ${LL('步', 'steps')}  [IN] <span class="dim">→ ${LL('終點', 'ends')} ${Math.round(1500 + 2500 * clamp(steps / 10000, 0, 1.2))}</span>    ${f(outs[0])}\n${f(outs[1])}    ${f(outs[2])}`;
+    if (NAR) $('bl').innerHTML = `<span style="font-size:22px;line-height:1;letter-spacing:-0.02em">${steps}</span> ${LL('步', 'steps')}\n<span style="letter-spacing:0">${outs.map((o) => `${o.n} ${o.id} ${o.v}${o.u}`).join('  ')}</span>`;
+    $('br').style.cssText = NAR ? 'left:24px;bottom:14px' : 'right:24px;bottom:50px;text-align:right';
+    $('br').innerHTML = `<span class="dim">${LL('模擬快照', 'Simulated')} ${D.date} ${D.time}</span>${NAR ? '  ' : '\n'}<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
     readout();
   }
   function readout() {

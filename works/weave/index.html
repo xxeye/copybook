@@ -37,6 +37,9 @@
   const Q = new URLSearchParams(location.search);
   // 模式用 #eink 切換（Artifact 不傳查詢字串）；?mode=eink 給本機預覽用
   const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  const EN = Q.get('lang') === 'en', LL = (zh, en) => EN ? en : zh;
+  document.documentElement.lang = EN ? 'en' : 'zh-Hant';
+  const NAR = !EINK && innerWidth < 700;   // 手機：不畫刻度尺、不顯示右上參數，字分行放
   addEventListener('hashchange', () => location.reload());
   document.body.classList.toggle('eink', EINK);
   const D = JSON.parse(document.getElementById('data').textContent);
@@ -213,13 +216,14 @@
   function writeHud() {
     const $ = (id) => document.getElementById(id);
     $('tl').style.cssText = 'left:24px;top:22px';
-    $('tl').innerHTML = '<span class="title">編碼織布</span>\n<span class="dim">ENCODED WEAVE</span>';
-    $('tr').style.cssText = 'right:24px;top:10px;text-align:right';
+    $('tl').innerHTML = LL('<span class="title">編碼織布</span>\n<span class="dim">ENCODED WEAVE</span>', '<span class="title">Encoded Weave</span>\n<span class="dim">編碼織布</span>');
+    $('tr').style.cssText = NAR ? 'display:none' : 'right:24px;top:10px;text-align:right';
     $('tr').innerHTML = `<span class="dim">ASCII 8N1   ${CH.length} CHANNELS   MODULE 1–3 PX\nWEFT = DATA   WARP = HOUR 00–24\n${EINK ? 'READ HEAD @ ' + D.time : 'READ HEAD SWEEP 22 s'}</span>`;
-    $('bl').style.cssText = 'left:24px;bottom:50px';
-    $('bl').innerHTML = '<span class="dim">緯線＝資料的 ASCII 條碼　亮段長＝數值比例　帶寬、細密度隨數值\n經線＝小時　虛線＝快照時刻</span>';
-    $('br').style.cssText = 'right:24px;bottom:50px;text-align:right';
-    $('br').innerHTML = `<span class="dim">模擬快照 ${D.date} ${D.time}</span>\n<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? '網頁版' : '電子書版'} ↗</a>`;
+    $('bl').style.cssText = NAR ? 'left:24px;bottom:42px' : 'left:24px;bottom:50px';
+    $('bl').innerHTML = LL('<span class="dim">緯線＝資料的 ASCII 條碼　亮段長＝數值比例　帶寬、細密度隨數值\n經線＝小時　虛線＝快照時刻</span>', '<span class="dim">Weft: readings as ASCII bars; the lit length is the value\nWarp: hours; the dashed line is the time of reading</span>');
+    if (NAR) $('bl').innerHTML = `<span class="dim">${LL('緯線＝資料的 ASCII 條碼，亮段長＝數值\n經線＝小時，虛線＝快照時刻', 'Weft: readings as ASCII bars\nWarp: hours of the day')}</span>`;
+    $('br').style.cssText = NAR ? 'right:24px;top:24px;text-align:right' : 'right:24px;bottom:50px;text-align:right';
+    $('br').innerHTML = `<span class="dim">${LL('模擬快照', 'Simulated')} ${D.date} ${D.time}</span>\n<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
 
   setup();

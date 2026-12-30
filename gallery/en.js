@@ -30,5 +30,6 @@ window.LINES_EN = {
   sandpile: 'Sand poured on one spot; any cell that holds four grains gives one to each neighbour. What falls into the gap never comes back.',
   facets: 'Eight readings cast one after another from the same corner. The total never changes; change the order and another building stands there.',
   links: 'Eight readings share one full turn, each a solid ring. Every ring threads the other seven, and none of them ever touch.',
+  seam: 'Eight readings bend one standing plate; the larger the reading, the tighter the bend. It stops when only a doorway is left between the two ends.',
   dispatch: 'One letter, one line: all enter through one gate; past the switch the unread rise and the read sink, crossing as they go.',
 };

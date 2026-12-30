@@ -127,6 +127,9 @@ if (typeof module !== 'undefined') module.exports = TRACE;
   const Q = new URLSearchParams(location.search);
   // 模式用 #eink 切換（Artifact 不傳查詢字串）；?mode=eink 給本機預覽用
   const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  const EN = Q.get('lang') === 'en', LL = (zh, en) => EN ? en : zh;
+  document.documentElement.lang = EN ? 'en' : 'zh-Hant';
+  const NAR = !EINK && innerWidth < 700;   // 手機：不畫刻度尺、不顯示右上參數，字分行放
   addEventListener('hashchange', () => location.reload());
   document.body.classList.toggle('eink', EINK);
   const D = JSON.parse(document.getElementById('data').textContent);
@@ -140,7 +143,7 @@ if (typeof module !== 'undefined') module.exports = TRACE;
   const cv = document.getElementById('c'), ctx = cv.getContext('2d');
   const ov = document.getElementById('o'), oc = ov.getContext('2d');
   const modeLink = document.getElementById('mode');
-  modeLink.href = EINK ? '#web' : '#eink'; modeLink.textContent = EINK ? '網頁版 ↗' : '電子書版 ↗';
+  modeLink.href = EINK ? '#web' : '#eink'; modeLink.textContent = EINK ? LL('網頁版 ↗', 'Web ↗') : LL('電子書版 ↗', 'E-paper ↗');
 
   const MONO = 'Consolas, "SF Mono", Menlo, monospace';
   const COND = '"Bahnschrift SemiCondensed", "Bahnschrift", "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif';
@@ -195,7 +198,7 @@ if (typeof module !== 'undefined') module.exports = TRACE;
 
     // 標題與方程
     oc.textAlign = 'left'; oc.fillStyle = c(EINK ? 1 : 0.92);
-    oc.font = `600 17px ${SERIF}`; oc.fillText('熱與電的訪跡', 24, 36);
+    oc.font = `600 17px ${SERIF}`; oc.fillText(LL('熱與電的訪跡', 'Visits of Heat and Current'), 24, 36);
     oc.font = `10px ${MONO}`; oc.fillStyle = c(EINK ? 0.85 : 0.5);
     oc.fillText('CLIFFORD ATTRACTOR · VISIT DENSITY', 24, 53);
     oc.textAlign = 'right';
@@ -205,7 +208,7 @@ if (typeof module !== 'undefined') module.exports = TRACE;
       `a${fmt(p.a)}  b${fmt(p.b)}  c${fmt(p.c)}  d${fmt(p.d)}`,
       `N = ${total.toLocaleString('en-US')}${live ? '  (decay 0.985/frame)' : ''}`,
     ];
-    lines.forEach((s, i) => oc.fillText(s, W - 24, 22 + i * 12));
+    if (!NAR) lines.forEach((s, i) => oc.fillText(s, W - 24, 22 + i * 12));
 
     // 兩個主數字：溫度在左下、電壓在右下，數字推的參數寫在旁邊
     const big = Math.round(Math.max(54, Math.min(96, H * 0.11)));
@@ -219,8 +222,8 @@ if (typeof module !== 'undefined') module.exports = TRACE;
     halo(`${T}°`, 22, base);
     const tw = oc.measureText(`${T}°`).width;
     oc.font = `11px ${MONO}`; oc.fillStyle = c(EINK ? 0.9 : 0.6);
-    halo('PI CORE °C', 30 + tw, base - big * 0.52);
-    halo(`→ a${fmt(P0.a)}`, 30 + tw, base - big * 0.52 + 14);
+    if (NAR) halo('PI CORE °C', 24, base - big * 0.9 - 6);   // 手機：小字放在大數字上面
+    else { halo('PI CORE °C', 30 + tw, base - big * 0.52); halo(`→ a${fmt(P0.a)}`, 30 + tw, base - big * 0.52 + 14); }
 
     oc.fillStyle = EINK ? '#000' : 'rgba(140,215,255,0.96)';
     oc.font = `300 ${big}px ${COND}`; oc.textAlign = 'right';
@@ -229,12 +232,12 @@ if (typeof module !== 'undefined') module.exports = TRACE;
     oc.font = `300 ${Math.round(big * 0.42)}px ${COND}`; oc.textAlign = 'left'; halo('V', W - 58, base);
     const vw = (oc.font = `300 ${big}px ${COND}`, oc.measureText(vs).width);
     oc.font = `11px ${MONO}`; oc.fillStyle = c(EINK ? 0.9 : 0.6); oc.textAlign = 'right';
-    halo('PI SUPPLY V', W - 72 - vw, base - big * 0.52);
-    halo(`→ d${fmt(P0.d)}`, W - 72 - vw, base - big * 0.52 + 14);
+    if (NAR) halo('PI SUPPLY V', W - 64, base - big * 0.9 - 6);
+    else { halo('PI SUPPLY V', W - 72 - vw, base - big * 0.52); halo(`→ d${fmt(P0.d)}`, W - 72 - vw, base - big * 0.52 + 14); }
 
     // 模擬標示（資料不是即時的）
     oc.textAlign = 'left'; oc.font = `10px ${MONO}`; oc.fillStyle = c(EINK ? 0.85 : 0.45);
-    oc.fillText(`模擬快照 ${D.date} ${D.time}   改作自 GPT 13《熱與電的訪跡》`, 24, 66);
+    oc.fillText(LL(`模擬快照 ${D.date} ${D.time}   改作自 GPT 13《熱與電的訪跡》`, `Simulated ${D.date} ${D.time}   After GPT no. 13`), 24, 66);
   }
 
   function drawEink() {
