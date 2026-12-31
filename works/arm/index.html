@@ -1,0 +1,197 @@
+<!doctype html>
+<!-- 一臂七筆 · © xxeye · All rights reserved · https://xxeye.github.io/rights/ -->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noai, noimageai">
+<meta name="tdm-reservation" content="1">
+<link rel="license" href="/copybook/LICENSE.txt">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一臂七筆｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：一支連桿手臂夾著七支筆，每支筆的位置是一天的睡眠和步數；搖一圈畫出七個圈，疊一次是黑，再疊一次翻回白。">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  body:not(.eink) { background: #121a2c; color: #efe5d2; cursor: pointer; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 12px/1.6 Bahnschrift, "DIN Alternate", "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .04em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 14px; }
+  .title { font: 700 40px/1.35 Bahnschrift, "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .1em; margin-right: -.1em; }
+  .dim { opacity: .72; }
+  body.eink .dim { opacity: 1; }
+  .big { display: block; margin-bottom: 9px; font: 700 92px/.8 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; }
+  a.mode:hover, a.mode:focus-visible { text-decoration: underline; }
+  .key { display: inline-block; width: 1em; height: 1em; margin-right: .6em; vertical-align: -.12em; }
+  body.eink .key { width: 56px; height: 10px; margin: 0 12px 0 0; vertical-align: 0; }
+  body.eink .row { display: block; margin-top: 10px; }
+  #tr { right: 40px; top: 36px; text-align: right; }
+  #br { right: 40px; bottom: 26px; text-align: right; }
+  body.eink #br { bottom: 36px; line-height: 1; }
+  body.eink #bl { bottom: 36px; line-height: 1; }
+  body.eink .big { display: inline-block; margin: 0 12px 22px -5px; }
+  :lang(en) .title { letter-spacing: .01em; margin-right: 0; }
+  body.eink:lang(en) .title { font-size: 30px; }
+  body:not(.eink):lang(en) .title { font-size: clamp(24px, 2.7vw, 40px); }
+  #bl { left: 40px; bottom: 26px; }
+  @media (max-width: 699px) {
+    body:not(.eink) #tr { right: 20px; top: 18px; }
+    body:not(.eink) #br { right: 20px; bottom: 14px; font-size: 11px; }
+    body:not(.eink) .title { font-size: 26px; }
+    body:not(.eink) .big { font-size: 64px; }
+    body:not(.eink) #bl { left: 20px; bottom: 76px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tr"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 七日睡眠與步數：模擬資料，和《字幅之間》《七節》同一份 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const LL = (zh, en) => Q.get('lang') === 'en' ? en : zh;
+  document.documentElement.lang = LL('zh-Hant', 'en');
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const STILL = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const $ = (id) => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), PI = Math.PI;
+
+  const SLEEP = [6.1, 7.5, 6.8, 8.4, 8.1, 6.5, 7.2], STEPS = [5900, 7940, 4200, 9420, 7100, 5300, 3840];
+  // ?sleep=a,b,…&steps=…（七個數，舊到新）可換值
+  const read = (k, def, lo, hi) => { const s = Q.get(k); if (s) s.split(',').slice(0, 7).forEach((v, i) => { if (v.trim() !== '' && isFinite(+v)) def[i] = clamp(+v, lo, hi); }); };
+  read('sleep', SLEEP, 0, 14); read('steps', STEPS, 0, 20000);
+  const most = STEPS.indexOf(Math.max(...STEPS)), least = SLEEP.indexOf(Math.min(...SLEEP));
+
+  // 四連桿：曲柄 1、連桿 B、搖桿 C、機架 G（曲柄最短，且最短＋最長 < 另兩根和，曲柄才轉得完一整圈）
+  const B = 2.794, C = 1.891, G = 2.013;
+  // 筆夾在連桿上：沿桿的位置＝睡眠，離桿多遠＝步數。open 0＝七支併在同一點，1＝照資料散開
+  // 離平常太遠的日子收著一點，筆才不會夾到手臂外面去
+  const soft = (d) => { const a = Math.abs(d); return a < 1.4 ? d : Math.sign(d) * (1.4 + 0.5 * Math.tanh((a - 1.4) / 0.5)); };
+  const pens = (open) => SLEEP.map((s, i) => [0.372 - open * 0.7 * soft(s - 7.2), -0.85 + open * 0.93 * soft((STEPS[i] - 6200) / 2300)]);
+  let cr = 1, sr = 0; // 整張圖轉的角度（直立螢幕轉成直的）
+  const spin = (x, y) => [x * cr - y * sr, -(x * sr + y * cr)];
+  function joint(t, g) {
+    const px = Math.cos(t), py = Math.sin(t), dx = g - px, dy = -py, r = Math.hypot(dx, dy);
+    const a = (B * B - C * C + r * r) / (2 * r), h = Math.sqrt(Math.max(0, B * B - a * a));
+    const qx = px + (a * dx - h * dy) / r, qy = py + (a * dy + h * dx) / r;
+    return [px, py, qx, qy, (qx - px) / B, (qy - py) / B];
+  }
+  const at = (j, p) => spin(j[0] + p[0] * j[4] - p[1] * j[5], j[1] + p[0] * j[5] + p[1] * j[4]);
+  const N = 540;
+  function loops(open, g) {
+    const js = Array.from({ length: N }, (_, i) => joint(i * 2 * PI / N, g));
+    return pens(open).map((p) => js.map((j) => at(j, p)));
+  }
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  let W, H, Z, OX, OY;
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight;
+    const D = EINK ? 2 : Math.min(2, devicePixelRatio || 1); // 電子書版畫兩倍再縮，邊緣才平滑
+    cv.width = W * D; cv.height = H * D; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(D, 0, 0, D, 0, 0);
+    const tall = W < 700 || W < H, rot = tall ? -1.15 : 0.0;
+    cr = Math.cos(rot); sr = Math.sin(rot);
+    const P = loops(1, G).flat(), xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    // 橫的：大圓只從上緣出血，左緣和大數字對齊，手指伸到右下
+    const box = tall ? [-W * 0.06, 120, W * 1.0, H - 340] : [40, 0, W * (W < 1150 ? 0.82 : 0.9), H * 0.9];
+    Z = Math.min(box[2] / (x1 - x0), box[3] / (y1 - y0));
+    OX = box[0] - Z * x0;
+    OY = (tall ? box[1] : -0.1833 * Z * (y1 - y0)) - Z * y0;
+  }
+  const X = (p) => OX + p[0] * Z, Y = (p) => OY + p[1] * Z;
+
+  // 電子書版：同一種灰只留大片的，落單的小片翻回白（小於最大那片的一成五）
+  function dropBits(path, clip) {
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.clip(clip, 'evenodd'); g.fill(path, 'evenodd');
+    const d = g.getImageData(0, 0, W, H).data, seen = new Uint8Array(W * H), parts = [];
+    for (let i = 0; i < W * H; i++) {
+      if (seen[i] || d[i * 4 + 3] < 128) continue;
+      const q = [i]; seen[i] = 1;
+      for (let n = 0; n < q.length; n++) {
+        const a = q[n], x = a % W;
+        for (const b of [x ? a - 1 : -1, x < W - 1 ? a + 1 : -1, a - W, a + W]) if (b >= 0 && b < W * H && !seen[b] && d[b * 4 + 3] >= 128) { seen[b] = 1; q.push(b); }
+      }
+      parts.push(q);
+    }
+    const max = Math.max(0, ...parts.map((q) => q.length));
+    ctx.fillStyle = COL.bg;
+    for (const q of parts) if (q.length < max * 0.15) for (const a of q) ctx.fillRect(a % W - 2, Math.floor(a / W) - 2, 5, 5);
+  }
+
+  const COL = EINK ? { bg: '#fff', ink: '#000', odd: '#000', even: '#7e7e7e', pale: '#c2c2c2' } : { bg: '#121a2c', ink: '#efe5d2', odd: '#f0b429', even: '#d9482b', pale: '#3e84c8' };
+  function draw(open, g, t) {
+    const L = loops(open, g).map((c) => { const p = new Path2D(); c.forEach((q, i) => (i ? p.lineTo(X(q), Y(q)) : p.moveTo(X(q), Y(q)))); p.closePath(); return p; });
+    const all = new Path2D(); L.forEach((p) => all.addPath(p));
+    const rest = new Path2D(all); rest.rect(-9999, -9999, 29999, 29999);
+    ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H);
+    // 被偶數個圈蓋住的格子翻回底色；落在「走最多那天」圈裡的留深灰，落在「睡最少那天」圈裡的留淺灰
+    ctx.save(); ctx.clip(rest, 'evenodd'); ctx.fillStyle = COL.pale; ctx.fill(L[least], 'evenodd'); if (EINK) dropBits(L[least], rest); ctx.fillStyle = COL.even; ctx.fill(L[most], 'evenodd'); ctx.restore();
+    ctx.fillStyle = COL.ink; ctx.fill(all, 'evenodd');
+    if (!EINK) { ctx.save(); ctx.clip(all, 'evenodd'); ctx.fillStyle = COL.odd; ctx.fill(L[least], 'evenodd'); ctx.restore(); }
+    if (t === undefined) return;
+    // 網頁版：手臂本人。反相細線，壓在哪種顏色上都看得見
+    const j = joint(t, g), P = spin(j[0], j[1]), R = spin(j[2], j[3]), O = spin(0, 0), K = spin(g, 0), ps = pens(open).map((p) => at(j, p));
+    // 靠近標題就淡掉（反相模式下黑色等於看不見）
+    const b = $('tr').getBoundingClientRect(), rad = Math.hypot(b.width, b.height) / 2, fade = ctx.createRadialGradient(b.left + b.width / 2, b.top + b.height / 2, rad * 0.9, b.left + b.width / 2, b.top + b.height / 2, rad * 1.35);
+    fade.addColorStop(0, '#000'); fade.addColorStop(1, '#b9b2a4');
+    ctx.save(); ctx.globalCompositeOperation = 'difference'; ctx.strokeStyle = ctx.fillStyle = fade; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(X(O), Y(O)); ctx.lineTo(X(P), Y(P)); ctx.lineTo(X(R), Y(R)); ctx.lineTo(X(K), Y(K)); ctx.stroke();
+    ctx.lineWidth = 0.75; ctx.beginPath(); ps.forEach((p) => { ctx.moveTo(X(P), Y(P)); ctx.lineTo(X(p), Y(p)); }); ctx.stroke();
+    for (const p of [O, K]) { ctx.beginPath(); ctx.arc(X(p), Y(p), 7, 0, 2 * PI); ctx.stroke(); }
+    for (const p of ps) { ctx.beginPath(); ctx.arc(X(p), Y(p), 4, 0, 2 * PI); ctx.fill(); }
+    ctx.restore();
+  }
+
+  const avg = (SLEEP.reduce((a, b) => a + b, 0) / 7).toFixed(1);
+  $('tr').innerHTML = `<span class="title">${LL('一臂七筆', 'One Arm, Seven Pens')}</span>
+<span class="dim">${LL('一支手臂夾七支筆，搖一圈\n筆夾在哪，看那天睡多久、走多遠', 'One arm, one turn, seven pens,\neach placed by a day’s sleep and steps')}</span>`;
+  const key = (c) => `<i class="key" style="background:${c}"></i>`;
+  const row = (c, a) => EINK ? `<span class="row">${key(c)}${a}</span>` : `\n${key(c)}${a}`;
+  $('bl').innerHTML = `<span class="big">${avg}</span>${LL('小時，七日平均睡眠', 'hours of sleep, seven-day average')}`
+    + row(COL.even, `${LL('走最多那天 ', 'Most steps: ')}${STEPS[most].toLocaleString('en-US')}${LL(' 步', '')}`)
+    + row(COL.pale, `${EINK ? '' : key(COL.odd)}${LL('睡最少那天 ', 'Least sleep: ')}${SLEEP[least]}${LL(' 小時', ' h')}`);
+  $('br').innerHTML = `<span class="dim">${EINK ? '' : LL('點一下，七支筆併成一支再散開\n', 'Tap: seven pens close into one\n')}${LL('模擬資料', 'Simulated')} · xxeye · xxeye.github.io/rights · </span><a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')}${EINK ? '' : ' ↗'}</a>`;
+
+  setup();
+  if (EINK) { if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200); draw(1, G); return; }
+  const ease = (x) => x * x * (3 - 2 * x);
+  let t0 = performance.now(), start = 0; // start 0＝開頁：從一整塊散開；1＝點擊：先併攏再散開
+  function frame(now) {
+    const s = Math.max(0, now - t0) / 1000;
+    const open = start ? (s < 1.6 ? 1 - ease(s / 1.6) : ease(clamp((s - 2.1) / 2.6, 0, 1))) : 0.12 + 0.88 * ease(clamp(s / 2.6, 0, 1));
+    draw(open, G + 0.05 * Math.sin(now / 5200), now / 2600);
+    requestAnimationFrame(frame);
+  }
+  if (STILL) draw(1, G, 0.9); else requestAnimationFrame(frame);
+  addEventListener('click', (e) => { if (STILL || e.target.closest('a')) return; const s = (performance.now() - t0) / 1000; if (s > (start ? 4.7 : 2.6)) { t0 = performance.now(); start = 1; } });
+  let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); if (STILL) draw(1, G, 0.9); }, 120); });
+})();
+</script>
+<script>/* xxeye signature */(() => {
+  console.log('%c' + document.title + '%c\n\u00a9 xxeye \u00b7 All rights reserved \u00b7 https://xxeye.github.io/rights/', 'font:600 13px serif', 'font:11px monospace;color:#888');
+  let k = '';
+  addEventListener('keydown', (e) => {
+    k = (k + (e.key || '')).slice(-5).toLowerCase();
+    if (k !== 'xxeye') return;
+    const d = document.createElement('div');
+    d.textContent = 'xxeye \u00b7 xxeye.github.io/rights';
+    d.style.cssText = 'position:fixed;inset:auto 0 42% 0;text-align:center;font:300 28px/1 Bahnschrift,"Segoe UI",sans-serif;letter-spacing:.3em;color:currentColor;opacity:0;transition:opacity .8s;pointer-events:none;z-index:9;mix-blend-mode:difference;color:#fff';
+    document.body.appendChild(d);
+    requestAnimationFrame(() => { d.style.opacity = '.8'; });
+    setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 900); }, 3500);
+  });
+})();</script>
+</body>
+</html>

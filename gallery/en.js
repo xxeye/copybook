@@ -31,5 +31,6 @@ window.LINES_EN = {
   facets: 'Eight readings cast one after another from the same corner. The total never changes; change the order and another building stands there.',
   links: 'Eight readings share one full turn, each a solid ring. Every ring threads the other seven, and none of them ever touch.',
   seam: 'Eight readings bend one standing plate; the larger the reading, the tighter the bend. It stops when only a doorway is left between the two ends.',
+  arm: 'One arm holds seven pens, each placed by a day’s sleep and steps. One turn of the arm draws seven loops.',
   dispatch: 'One letter, one line: all enter through one gate; past the switch the unread rise and the read sink, crossing as they go.',
 };
