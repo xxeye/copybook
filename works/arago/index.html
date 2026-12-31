@@ -1,0 +1,254 @@
+<!doctype html>
+<!-- 影子正中 · © xxeye · All rights reserved · https://xxeye.github.io/rights/ -->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noai, noimageai">
+<meta name="tdm-reservation" content="1">
+<link rel="license" href="/copybook/LICENSE.txt">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>影子正中｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：四份額度用掉多少，就遮住多大一塊光；光繞過圓的邊緣，在每個影子正中央留下一個亮點。">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  body:not(.eink) { background: #e9b44c; color: #1d1410; cursor: pointer; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; font: 12px/1.6 Bahnschrift, "DIN Alternate", "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .04em; white-space: pre; pointer-events: none; }
+  body.eink .hud { font-size: 14px; }
+  .title { font: 700 40px/1.35 Bahnschrift, "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .1em; }
+  .big { display: block; margin: 0 0 14px -4px; font: 700 92px/.8 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  .big small { font-size: 44px; letter-spacing: 0; margin-left: 4px; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; }
+  a.mode:hover, a.mode:focus-visible { text-decoration: underline; }
+  .row { display: flex; height: 23px; }
+  .n { position: absolute; font: 600 14px/1 Bahnschrift, "DIN Alternate", sans-serif; color: #fff; transform: translate(-50%, 0); pointer-events: none; }
+  body:not(.eink) .n { color: #a8843f; }
+  .row u { text-decoration: none; width: 3.2em; }
+  #tl { left: 40px; top: 30px; }
+  #bl { left: 40px; bottom: 74px; }
+  #br { left: 40px; bottom: 32px; }
+  body.eink #bl { bottom: 96px; }
+  body:not(.eink) #bl { bottom: 90px; }
+  :lang(en) .title { letter-spacing: .01em; line-height: 1.15; }
+  body.eink:lang(en) .title { font-size: 34px; }
+  body:not(.eink):lang(en) .title { font-size: clamp(24px, 2.7vw, 40px); }
+  @media (max-width: 699px) {
+    body:not(.eink) #tl { left: 20px; top: 18px; }
+    body:not(.eink) #br { left: 20px; bottom: 14px; font-size: 11px; }
+    body:not(.eink) .title { font-size: 26px; }
+    body:not(.eink) .big { font-size: 64px; }
+    body:not(.eink) #bl { left: 20px; bottom: 62px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div id="ns"></div>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="bl"></div>
+  <div class="hud" id="br"></div>
+</div>
+<!-- 額度快照（data/fixture.json 的剩餘量換算成已用）：模擬資料 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const LL = (zh, en) => Q.get('lang') === 'en' ? en : zh;
+  document.documentElement.lang = LL('zh-Hant', 'en');
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const STILL = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const $ = (id) => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), PI = Math.PI;
+
+  // ?used=a,b,c,d：四份額度用掉的百分比（Claude 每週、Claude 5 小時、GPT 每週、GPT 5 小時）
+  const USED = [94, 64, 61, 9];
+  (Q.get('used') || '').split(',').slice(0, 4).forEach((v, i) => { if (v.trim() !== '' && isFinite(+v)) USED[i] = clamp(+v, 0, 100); });
+  const NAMES = LL(['Claude 每週', 'Claude 5 小時', 'GPT 每週', 'GPT 5 小時'], ['Claude, weekly', 'Claude, 5-hour', 'GPT, weekly', 'GPT, 5-hour']);
+  const most = USED.indexOf(Math.max(...USED));
+
+  // 圓的面積＝用掉的百分比
+  const radius = (u) => 198 * Math.sqrt(u / 94);
+  // S＝sqrt(波長×距離)，決定光暈多寬、亮點多大。L＝離邊緣多遠條紋就散掉（光源不是完美的點）
+  const S = EINK ? 120 : 64, SPREAD = EINK ? 1 : 2.2;
+
+  // 四個圓各有本來的位置，互相碰到就推開，永遠不重疊（不重疊時，總光場剛好等於各圓的光場相加）
+  function place(tall) {
+    const base = tall ? [[350, 700], [170, 345], [560, 1060], [640, 420]] : [[600, 286], [874, 552], [980, 220], [592, 580]];
+    const c = base.map((p, i) => ({ x: p[0], y: p[1], r: radius(USED[i]) }));
+    for (let n = 0; n < 600; n++) {
+      c.forEach((o, i) => { o.x += (base[i][0] - o.x) * 0.02; o.y += (base[i][1] - o.y) * 0.02; });
+      for (let i = 0; i < 4; i++) for (let j = 0; j < i; j++) {
+        const a = c[i], b = c[j]; if (a.r < 2 || b.r < 2) continue;
+        const dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy) || 1, o = a.r + b.r + 14 - d;
+        if (o > 0) { const wa = b.r / (a.r + b.r), wb = 1 - wa; a.x += dx / d * o * wa; a.y += dy / d * o * wa; b.x -= dx / d * o * wb; b.y -= dy / d * o * wb; }
+      }
+    }
+    return c;
+  }
+
+  // 一個圓盤後面的光場（菲涅耳繞射，圓對稱所以只算沿半徑的一條）
+  const J0 = new Float32Array(40001);
+  for (let i = 0; i <= 40000; i++) {
+    const x = i * 0.02; let s = 1, t = 1;
+    if (x < 12) for (let k = 1; k < 40; k++) { t *= -x * x / 4 / k / k; s += t; }
+    else s = Math.sqrt(2 / PI / x) * (Math.cos(x - PI / 4) + Math.sin(x - PI / 4) / 8 / x);
+    J0[i] = s;
+  }
+  function profile(a, s) {
+    const L = s * SPREAD, b = 2 * PI / s / s, n = Math.ceil(a + 2.6 * L) + 2, M = 2 * Math.max(64, Math.ceil(b * a * (a + 2 * L) / 2 / PI * 12)), h = a / M;
+    const out = new Float32Array(n * 2 + 2), re = new Float64Array(M + 1), im = new Float64Array(M + 1);
+    if (a < 2) return out;
+    for (let j = 0; j <= M; j++) { const p = j * h, w = (j === 0 || j === M ? 1 : j & 1 ? 4 : 2) * h / 3 * p * b; re[j] = Math.cos(b * p * p / 2) * w; im[j] = Math.sin(b * p * p / 2) * w; }
+    for (let i = 0; i < n; i++) {
+      const e = Math.max(0, i - a) / L, g = Math.exp(-e * e); let x = 0, y = 0;
+      for (let j = 0; j <= M; j++) { const v = J0[Math.min(40000, b * i * j * h * 50 + 0.5 | 0)]; x += re[j] * v; y += im[j] * v; }
+      const c = Math.cos(b * i * i / 2), d = Math.sin(b * i * i / 2);
+      out[2 * i] = (c * y + d * x) * g; out[2 * i + 1] = -(c * x - d * y) * g;
+    }
+    return out;
+  }
+
+  const tone = (u) => Math.round(clamp(2.3 * (94 - u), 0, 130)); // 電子書版：用得越多墨越黑
+  const cv = $('c');
+  const PITCH = 16, FILL = 0.83, CUT = 0.9; // 電子書版：線距、最粗佔線距多少、多亮就不畫
+  // 電子書版的位置照大小排：最大的當主角、從上緣出去，第二、第三從下緣出去，最小的留在左邊；四個亮點都在畫面裡
+  const SPOT = [[880, 84], [1168, 690], [562, 722], [172, 300]];
+  function placeEink() {
+    const o = USED.map((u, i) => ({ u, i })).sort((p, q) => q.u - p.u), q = o.map((p) => Math.sqrt(p.u));
+    // 四個用同一個倍率：左邊那格只放得下 104，第三個左邊是頁尾，兩兩之間留 76 給光暈
+    let R = Math.min(312 / Math.sqrt(94), 104 / Math.max(1, q[3]), 262 / Math.max(1, q[2]));
+    for (let i = 0; i < 4; i++) for (let j = 0; j < i; j++) R = Math.min(R, (Math.hypot(SPOT[i][0] - SPOT[j][0], SPOT[i][1] - SPOT[j][1]) - 76) / Math.max(1, q[i] + q[j]));
+    return o.map((p, k) => ({ x: SPOT[k][0], y: SPOT[k][1], r: R * q[k], u: p.u }));
+  }
+  function drawEink() {
+    const W = 1200, H = 760, ctx = cv.getContext('2d'); cv.width = W; cv.height = H;
+    const im = ctx.createImageData(W, H), d = im.data; d.fill(255);
+    // 一個影子一條線：從亮點往外繞的螺旋，哪裡暗就在哪裡變粗，亮到像紙就收尖
+    const DOT = 8;
+    for (const c of placeEink()) {
+      if (c.r < 2) continue;
+      const p = profile(c.r, S), n = p.length / 2 - 2, t = tone(c.u);
+      for (let y = Math.max(0, c.y - n | 0); y < Math.min(H, c.y + n); y++) for (let x = Math.max(0, c.x - n | 0); x < Math.min(W, c.x + n); x++) {
+        const X = x + 0.5 - c.x, Y = y + 0.5 - c.y, r = Math.hypot(X, Y), k = r | 0, f = r - k; if (k >= n) continue;
+        const a = 1 - p[2 * k] * (1 - f) - p[2 * k + 2] * f, b = p[2 * k + 1] * (1 - f) + p[2 * k + 3] * f;
+        const dark = clamp((CUT - a * a - b * b) / CUT, 0, 1), half = PITCH / 2 * FILL * Math.pow(dark, 1.4);
+        const u = r / PITCH - Math.atan2(Y, X) / 2 / PI, off = Math.abs(u - Math.floor(u) - 0.5) * PITCH;
+        let ink = clamp(half - off + 0.5, 0, 1) * clamp((half - 0.7) * 2.5, 0, 1);
+        // 正中央留一個圓的亮點，外面圍一圈墨
+        if (r < DOT + 11) ink = Math.max(ink * clamp(r - DOT - 7, 0, 1), clamp(r - DOT + 0.5, 0, 1) * clamp(DOT + 9 - r, 0, 1));
+        const o = 4 * (y * W + x), v = 255 - ink * (255 - t); if (v < d[o]) d[o] = d[o + 1] = d[o + 2] = v;
+      }
+    }
+    ctx.putImageData(im, 0, 0);
+  }
+
+  $('tl').innerHTML = `<span class="title">${LL('影子正中', 'Dead Centre\nof the Shadow')}</span>
+${LL('額度用掉多少，就遮住多大一塊光\n影子再大，正中央都留著一個亮點', 'More quota used, more light blocked.\nThe centre of each shadow stays lit.')}`;
+  $('bl').innerHTML = `<span class="big">${USED[most]}<small>%</small></span>`
+    + USED.map((u, i) => `<span class="row"><u>${u}</u>${NAMES[i]}</span>`).join('');
+  const foot = [LL('模擬資料', 'Simulated'), `<a class="mode" href="${EINK ? '#web' : '#eink'}">${LL('電子書版', 'E-paper')}${EINK ? '' : ' ↗'}</a>`], sign = 'xxeye · xxeye.github.io/rights';
+  $('br').innerHTML = EINK ? foot.join(' · ') + '\n' + sign : LL('點一下，光重新聚攏一次\n', 'Tap: bring the light back in\n') + [foot[0], sign, foot[1]].join(' · ');
+
+  // 每個影子裡，亮點下方寫它的百分比
+  const label = (cs, f) => { $('ns').innerHTML = cs.map((c, i) => { const [x, y] = f(c.x, c.y + 24); return c.r < 70 ? '' : `<span class="n" style="left:${x}px;top:${y}px">${USED[i]}</span>`; }).join(''); };
+
+  if (EINK) { if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200); drawEink(); return; }
+
+  // 網頁版：紅、綠、藍三種波長各自繞射，光暈邊緣才會分出顏色。沿半徑的光場也在顯示卡上算
+  const gl = cv.getContext('webgl2', { antialias: false });
+  if (!gl || !gl.getExtension('EXT_color_buffer_float')) { drawEink(); cv.style.cssText = 'width:100%;height:100%;object-fit:cover'; return; }
+  const VS = `#version 300 es
+void main(){ gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2. - 1., 0., 1.); }`;
+  const FS1 = `#version 300 es
+precision highp float; uniform float uR[4]; uniform float uS; out vec4 o; const float PI = 3.14159265;
+float j0(float x){
+  if (x < 8.) { float y = x * x; return (57568490574. + y * (-13362590354. + y * (651619640.7 + y * (-11214424.18 + y * (77392.33017 + y * -184.9052456))))) / (57568490411. + y * (1029532985. + y * (9494680.718 + y * (59272.64853 + y * (267.8532712 + y))))); }
+  float z = 8. / x, y = z * z, q = x - .785398164;
+  return sqrt(.636619772 / x) * (cos(q) * (1. + y * (-.1098628627e-2 + y * .2734510407e-4)) - z * sin(q) * (-.1562499995e-1 + y * .1430488765e-3));
+}
+vec2 field(float r, float a, float s){
+  float L = uS * ${SPREAD.toFixed(1)}, b = 2. * PI / s / s; if (a < 2. || r > a + 2.6 * L) return vec2(0);
+  int M = 2 * int(clamp(ceil(b * a * (a + 2. * L) / 2. / PI * 8.), 64., 2200.)); float h = a / float(M); vec2 v = vec2(0);
+  for (int j = 1; j <= M; j++) { float p = float(j) * h, w = (j == M ? 1. : (j & 1) == 1 ? 4. : 2.) * p, t = b * p * p * .5; v += w * j0(b * r * p) * vec2(cos(t), sin(t)); }
+  v *= h / 3. * b; float e = max(0., r - a) / L, q = b * r * r * .5, c = cos(q), d = sin(q);
+  return vec2(c * v.y + d * v.x, -(c * v.x - d * v.y)) * exp(-e * e);
+}
+void main(){
+  ivec2 p = ivec2(gl_FragCoord.xy); float a = uR[p.y >> 1], r = float(p.x);
+  o = (p.y & 1) == 0 ? vec4(field(r, a, uS * 1.07), field(r, a, uS)) : vec4(field(r, a, uS * .92), 0., 0.);
+}`;
+  const FS2 = `#version 300 es
+precision highp float; uniform vec3 uC[4]; uniform vec4 uV; uniform float uS; uniform sampler2D uP; out vec4 o;
+vec4 at(int y, float r){ int k = int(r); return k > 1022 ? vec4(0) : mix(texelFetch(uP, ivec2(k, y), 0), texelFetch(uP, ivec2(k + 1, y), 0), fract(r)); }
+void main(){
+  vec2 p = vec2(gl_FragCoord.x, uV.w - gl_FragCoord.y) * uV.z + uV.xy; vec4 a = vec4(1, 0, 1, 0); vec2 b = vec2(1, 0); float core = 0.;
+  for (int i = 0; i < 4; i++) { float r = distance(p, uC[i].xy); a -= at(i * 2, r); b -= at(i * 2 + 1, r).xy; if (uC[i].z > 2.) { float w = r * uC[i].z / uS / uS / .24; core += exp(-w * w); } }
+  vec3 I = vec3(dot(a.xy, a.xy), dot(a.zw, a.zw), dot(b, b));
+  vec3 v = pow(I / 1.15, vec3(.8));
+  vec3 dark = vec3(.075, .05, .07), mid = vec3(.914, .706, .298), hot = vec3(1., .965, .86);
+  // 影子→光：用三個波長各自的亮度去混，所以條紋兩側會偏色
+  vec3 c = mix(dark, mid, clamp(v / .894, 0., 1.)); c = mix(c, hot, clamp((v - .894) / .35, 0., 1.));
+  // 正中央的亮點要是全圖最亮的：照算只和背景一樣亮，這裡往白推（寬度照繞射算）
+  c = mix(c, hot, clamp(core * smoothstep(.3, .9, v.y), 0., 1.));
+  o = vec4(c, 1);
+}`;
+  const prog = (fs) => { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(h)); gl.attachShader(p, h); } gl.linkProgram(p); return p; };
+  const p1 = prog(FS1), p2 = prog(FS2), U = (p, n) => gl.getUniformLocation(p, n);
+  const tex = gl.createTexture(), fb = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, tex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 1024, 8);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.bindVertexArray(gl.createVertexArray());
+  let W, H, D, cs, view, lastS;
+  function setup() {
+    W = innerWidth; H = innerHeight; D = Math.min(2, devicePixelRatio || 1);
+    cv.width = W * D; cv.height = H * D; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    const tall = W < 700 || W < H; cs = place(tall); lastS = 0;
+    // 橫的放得下 1200×760，直的放得下 760×1300（上下留給字）
+    const K = tall ? Math.max(760 / W, 1300 / (H - 250)) : Math.max(1200 / W, 760 / H);
+    view = tall ? [380 - W * K / 2, 700 - (H / 2 - 26) * K, K / D] : [600 - W * K / 2, 380 - H * K / 2, K / D];
+    label(cs, (x, y) => [(x - view[0]) / K, (y - view[1]) / K]);
+  }
+  function draw(s, t) {
+    if (s !== lastS) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, 1024, 8); gl.useProgram(p1);
+      gl.uniform1fv(U(p1, 'uR'), cs.map((c) => c.r)); gl.uniform1f(U(p1, 'uS'), s); gl.drawArrays(gl.TRIANGLES, 0, 3); lastS = s;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height); gl.useProgram(p2);
+    // 四個圓各自緩緩漂幾個單位，圓和圓之間的光紋就一直在變
+    gl.uniform3fv(U(p2, 'uC'), cs.flatMap((c, i) => [c.x + 7 * Math.sin(t * 0.31 + i * 1.9), c.y + 7 * Math.cos(t * 0.23 + i * 2.7), c.r]));
+    gl.uniform1f(U(p2, 'uS'), s); gl.uniform4f(U(p2, 'uV'), view[0], view[1], view[2], cv.height); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  setup();
+  const ease = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }, NEAR = 22;
+  let t0 = performance.now(), start = 0; // 開頁：紙貼著圓盤（影子銳利、沒有亮點）慢慢拉遠；點一下：先貼回去再拉遠
+  function frame(now) {
+    const s = Math.max(0, now - t0) / 1000, far = start ? (s < 2 ? 1 - ease(s / 2) : ease((s - 2.4) / 5)) : ease((s - 0.3) / 5);
+    draw(NEAR + (S - NEAR) * far, now / 1000);
+    requestAnimationFrame(frame);
+  }
+  if (STILL) draw(S, 0); else requestAnimationFrame(frame);
+  addEventListener('click', (e) => { if (STILL || e.target.closest('a')) return; if ((performance.now() - t0) / 1000 > (start ? 7.4 : 5.3)) { t0 = performance.now(); start = 1; } });
+  let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); if (STILL) draw(S, 0); }, 120); });
+})();
+</script>
+<script>/* xxeye signature */(() => {
+  console.log('%c' + document.title + '%c\n\u00a9 xxeye \u00b7 All rights reserved \u00b7 https://xxeye.github.io/rights/', 'font:600 13px serif', 'font:11px monospace;color:#888');
+  let k = '';
+  addEventListener('keydown', (e) => {
+    k = (k + (e.key || '')).slice(-5).toLowerCase();
+    if (k !== 'xxeye') return;
+    const d = document.createElement('div');
+    d.textContent = 'xxeye \u00b7 xxeye.github.io/rights';
+    d.style.cssText = 'position:fixed;inset:auto 0 42% 0;text-align:center;font:300 28px/1 Bahnschrift,"Segoe UI",sans-serif;letter-spacing:.3em;color:currentColor;opacity:0;transition:opacity .8s;pointer-events:none;z-index:9;mix-blend-mode:difference;color:#fff';
+    document.body.appendChild(d);
+    requestAnimationFrame(() => { d.style.opacity = '.8'; });
+    setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 900); }, 3500);
+  });
+})();</script>
+</body>
+</html>

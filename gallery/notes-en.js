@@ -31,6 +31,7 @@ window.PRESETS_EN = {
   sandpile: ['Snapshot', 'About half the sand', 'Gap further away'],
   facets: ['Snapshot', 'Reversed', 'Small to large'],
   links: ['Snapshot', 'Reversed', 'Small to large'],
+  arago: ['Snapshot', 'Just reset', 'Only one with room left'],
   arm: ['Snapshot', 'Less every day', 'More steps every day'],
   seam: ['Snapshot', 'Small to large', 'Large and small in turn'],
 };
@@ -195,6 +196,11 @@ window.NOTES_EN = {
     tried: 'Four bars are joined in a ring. The shortest can turn all the way round, and it carries another bar with it. The seven pens are clamped to that second bar: sleep sets how far along it, steps set how far out from it. Where an odd number of loops overlap the paper is black, and where an even number overlap it turns white again. Those white cells stay dark grey inside the loop of the day with most steps, and light grey inside the loop of the day with least sleep. The web version shows the arm turning all the time. Tap, and the seven pens close into one and spread again.',
     seen: 'With the wrong bar lengths the seven loops were nearly the same, like one loop traced seven times. The present lengths were picked from dozens of random thumbnails. The big circle used to be cut off at the corner; letting it leave only through the top edge, with its left side in line with the large number, settled the page.',
     src: 'Remade from GPT web-linkage-hinge, “Hinged, Not Yet a Body”. Claude version, final v5.'
+  },
+  arago: {
+    tried: 'The percentage used is the area of the disc. Light bends round the edge of a disc and gathers again at the exact centre of its shadow. This is real physics, shown by experiment two hundred years ago. In the e-paper version each shadow is a single spiral line, thicker where it is darker, and blacker ink means more used. On the web, red, green and blue light each bend by their own amount, so the halos split into colour. Tap to bring the light back in.',
+    seen: 'Drawing the computed light and dark directly looked like a physics simulation. Winding it out of one line made it look engraved. In the e-paper version each disc shows only its own light; the interference between discs appears only on the web.',
+    src: 'Remade from GPT web-fresnel-aperture, “Light Inherits the Aperture”. Claude version, final v7.'
   },
   seam: {
     tried: 'The plate has a fixed length, and every reading gets an equal stretch of it. The bottom edge bends in the given order and the top edge in reverse, so the two do not line up and the wall twists. The whole plate keeps bending until its two ends are one doorway apart; the order decides the angle at which that happens. In the e-paper version every engraved line follows the wall and is perfectly straight. Tap the web version and the plate relaxes into an even arc, then bends again in a new order.',
