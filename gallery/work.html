@@ -41,7 +41,6 @@
     <span id="presets"></span>
   </div>
   <section class="notes" aria-label="Notes">
-    <p class="en-only" id="zh-notes" style="grid-column: 1 / -1; opacity: .6">Process notes are in Chinese for now.</p>
     <div><h2 id="h-tried"></h2><p id="tried" lang="zh-Hant"></p></div>
     <div><h2 id="h-seen"></h2><p id="seen" lang="zh-Hant"></p></div>
     <div><h2 id="h-src"></h2><p id="src" lang="zh-Hant"></p><p id="params"></p></div>
@@ -81,7 +80,6 @@
     $('title').textContent = zh ? w.title : w.en; $('sub').textContent = zh ? w.en : w.title;
     $('line').textContent = zh ? w.line : (LINES_EN[w.id] || w.line);
     const N = zh ? null : NOTES_EN[w.id], n = N || w; // 還沒有英文說明的作品，先顯示中文
-    $('zh-notes').hidden = !!N;
     for (const k of ['tried', 'seen', 'src']) { $(k).textContent = n[k]; $(k).lang = N ? 'en' : 'zh-Hant'; }
     $('h-tried').textContent = L.tried; $('h-seen').textContent = L.seen; $('h-src').textContent = L.src;
     $('m-web').textContent = L.web; $('m-eink').textContent = L.eink; $('fs').textContent = zh ? '全螢幕 ⛶' : 'Full screen ⛶'; $('back').textContent = L.back; $('foot').textContent = L.foot;

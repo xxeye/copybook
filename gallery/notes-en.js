@@ -34,8 +34,83 @@ window.PRESETS_EN = {
   arm: ['Snapshot', 'Less every day', 'More steps every day'],
   seam: ['Snapshot', 'Small to large', 'Large and small in turn'],
 };
-// English process notes. Works without an entry still show the Chinese notes.
+// English process notes. A work without an entry falls back to the Chinese notes.
 window.NOTES_EN = {
+  wind: {
+    tried: 'Two numerals stand as obstacles in a curl-noise flow. The stream function is multiplied by a smoothed distance from the letterforms, so the lines slide along the digits and never enter them. Fan speed and outdoor temperature each drive one vortex.',
+    seen: 'On the web only the fast lines and those hugging the digits light up; the rest is dimmed. The e-paper version uses evenly spaced streamlines in three weights. Change the data and both vortices change size and place.',
+    src: 'Remade from GPT 16, “Wind Through the Numbers” (two-vortex streamlines). Claude version, final v3.'
+  },
+  weave: {
+    tried: 'Each reading is written as “code=value” in 8-bit ASCII bars, with a 101 guard at both ends. The length of the bright part is the value as a share of its range; it starts at a phase taken from a hash of the message and wraps around. Band and module widths change with the value.',
+    seen: 'The bands and the hour threads cross in a plain weave, and a band gives way wherever a thread rises over it. On the web the bars slide at a speed set by the value, and every 22 seconds a reading head sweeps across and decodes the character under it.',
+    src: 'Remade from GPT 17, “Encoded Weave”. Claude version.'
+  },
+  reroute: {
+    tried: 'Dijkstra runs from the entrance over a terrain of costs; then paths are traced back from more than a thousand end points and their flow is added up. Half of the end points sit near three exits, weighted by to-dos, unread mail and calendar hours. The empty valley in the middle is as large as the memory in use.',
+    seen: 'Line weight and darkness follow the logarithm of the flow in twelve steps, so main rivers and side streams separate by themselves. More memory in use means a larger valley, and the paths are pushed to the upper and lower edges. The heavier an exit, the thicker the river that leads to it.',
+    src: 'Remade from GPT Web 07, “Reroute Around the Empty Valley”. A slime-mould simulation came first and collapsed into thick tubes in all four revisions; the path tree replaced it.'
+  },
+  trace: {
+    tried: 'A Clifford attractor, x′ = sin(a·y) + c·cos(a·x), y′ = sin(b·x) + d·cos(b·y). Temperature moves a and voltage moves d. If the values fall into a periodic window, a is nudged so the picture does not collapse into a few points.',
+    seen: 'The e-paper version is always 24 million steps, shaded by the logarithm of density. The web version keeps adding and fading; long steps lean amber, short ones cyan. A difference of 0.1 V is enough to see another shape.',
+    src: 'Remade from GPT 13, “Visits of Heat and Current”. Made by the cloud-based Claude Duet, merged as PR #1.'
+  },
+  culture: {
+    tried: 'Gray-Scott reaction-diffusion. Usage moves each tank’s f and k along a path from spots to worms to mazes to coral, and the two tanks blend smoothly at the centre line. Low-frequency noise and usage together decide where anything can grow, so colonies gather and leave empty dish between them.',
+    seen: 'It is drawn as contours at three levels, with a thicker wall on the outermost membrane; the empty dish holds only very faint contours of the nutrient. The web version keeps evolving, and the e-paper version stops at 4,200 steps.',
+    src: 'Remade from GPT 08, “Two-Tank Culture”. Claude version, final.'
+  },
+  growth: {
+    tried: 'Differential growth: neighbouring points pull like springs and lengthen the line, points further along push each other away and make it fold, and an edge that gets too long splits in the middle. Hours of sleep set the number of generations. More steps mean shorter splits and finer folds. Three directions grow faster, which gives the outline its lobes.',
+    seen: 'Four layers by distance from the centre: thick and dark outside, thin and pale inside. A faint growth ring is kept every so many generations. The drawing is centred and scaled to its own outline.',
+    src: 'Remade from GPT 09, “Growth Rings”. Claude version, final.'
+  },
+  frost: {
+    tried: 'Diffusion-limited aggregation: particles are released outside the nuclei, wander at random and stick when they touch the frost on their own side. Every to-do or error is 300 particles. Near the other side’s frost a particle may dissolve, and the spot where it does is drawn as a grey dot.',
+    seen: 'The number of descendants of each particle sets the thickness there, so trunks are thick and tips are thin. The band of grey frost between the two is the ground neither could take. A clear window is left around each nucleus, with its particle count.',
+    src: 'Remade from GPT 12, “Ink Frost Count”. Claude version, final.'
+  },
+  roots: {
+    tried: 'Space colonisation: branches grow towards points scattered in space and use up each point they reach. The points come from clusters of different sizes and appear in batches, and every branch bends in its own random way. Once the main structure is done, fine twigs fork recursively from the branches already there.',
+    seen: 'Line weight follows how many nodes grew further down the branch: thick trunk, thin pale tips, and a smooth change across the horizon. Points nobody reached stay as small dots, like things not done yet.',
+    src: 'Remade from GPT 10, “Roots of To-dos”. Claude version, final.'
+  },
+  waves: {
+    tried: 'Two point sources are added as complex waves, and thin lines join the places with the same phase, five lines to a wavelength. The e-paper version is computed at twice the resolution and scaled down.',
+    seen: 'Line weight follows the strength of the wave: thick and black where the two reinforce each other, only a very thin pale line where they cancel, which reads as a bright band left open.',
+    src: 'Remade from GPT 15, “Two-Source Interference”. Claude version, final v5.'
+  },
+  caustics: {
+    tried: 'Light falls straight down on a surface made of 17 waves, bends according to the slope and piles up on the floor of the pool. The e-paper version casts 5.5 million rays. The swell varies across the picture, calm on one side and rough on the other.',
+    seen: 'The tone has two stages: slightly gathered light gets only a very pale wash and forms a faint net, and only the true caustic lines turn black. Halftone dots and a high threshold both lost points in the blind review, so the continuous pale wash stayed.',
+    src: 'Remade from GPT’s web study of caustics. Claude version, final v9.'
+  },
+  territory: {
+    tried: 'Three families of seeds each spread out from a cluster, and 40 rounds of Lloyd relaxation push them apart. A cell surrounded by another family is handed over to its neighbours.',
+    seen: 'Only the cells touching another family get rings of inset lines, which form a band of pressure. All the other cell lines fade almost to nothing and leave large areas open.',
+    src: 'Remade from GPT 07, revisited. Claude version, final v8.'
+  },
+  seeds: {
+    tried: 'The places are set by the golden angle, and the spirals twist more towards the rim. Each seed is a teardrop along the radius; the earlier it grew, the closer it is to the centre and the darker its ink.',
+    seen: 'Outlined seeds looked like a diagram. Filled with ink and cut with paper-coloured stripes, they looked like a print. Places not reached yet changed from dots to short strokes along the spiral, which join up into arms.',
+    src: 'Remade from GPT 11, “Seed Head of Steps”. Claude version, final v7.'
+  },
+  sediment: {
+    tried: 'Each layer is coarse at the bottom and finer towards the top. Fine powder covers only the upper half of a layer, with a row of dark dots along its top edge. Slanted hatching puts a shadow under the layers that stick out.',
+    seen: 'A core sample in a box looked like a geology diagram, so the frame went and both sides became a weathered outcrop. Powder over the whole layer turned to noise; on the upper half alone it gave a rhythm.',
+    src: 'Remade from GPT 21, “A Week in Section”. Claude version, final v5.'
+  },
+  fold: {
+    tried: 'A grid of 16 by 16 cells, about 5.6 minutes each. Cells of the same activity melt into rounded blocks as metaballs: horizontal lines for sleep, slanted lines for the calendar, vertical lines for walking.',
+    seen: 'Drawing the path always ended up as a maze. It became a work only when the ink went to the events and the path faded to a very thin line. If the hatching does not divide evenly into the cells, seams and moiré appear.',
+    src: 'Remade from GPT 05, “A Day, Folded”. Claude version, final v7.'
+  },
+  breadth: {
+    tried: 'The numerals are drawn into a mask, an exact distance field is computed from it, and lines of equal distance are drawn around them. The number of rings around each numeral follows the steps, and the day with most steps is filled solid.',
+    seen: 'Outlined numerals looked like a type specimen however they were arranged; the contour lines gave them terrain. Antialiased edges can assign a point to the wrong numeral, which sent radial streaks through the outer rings.',
+    src: 'Remade from GPT 03, “Breathing Widths”. Claude version, final v9.'
+  },
   spine: {
     tried: 'Signed distance shapes build each bone: body, arch, spine and side processes. The square root of the depth, blurred, gives a height map lit from the upper left. The shading is cross-hatched like a copperplate, and the lines bend with the surface.',
     seen: 'Engraving only along the edges looked like a cut-out. The distance field of a boxy vertebra folds into an X along its diagonals, and the blurred height map smoothed that out. A solid arch turned into a lump, and one with too small a hole looked like a bird’s eye.',
