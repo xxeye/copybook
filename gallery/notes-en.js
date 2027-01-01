@@ -31,6 +31,7 @@ window.PRESETS_EN = {
   sandpile: ['Snapshot', 'About half the sand', 'Gap further away'],
   facets: ['Snapshot', 'Reversed', 'Small to large'],
   links: ['Snapshot', 'Reversed', 'Small to large'],
+  stir: ['Snapshot', 'Only three left', 'Nothing read'],
   meet: ['Snapshot', 'A little less each day', 'Every day the same'],
   arago: ['Snapshot', 'Just reset', 'Only one with room left'],
   arm: ['Snapshot', 'Less every day', 'More steps every day'],
@@ -197,6 +198,11 @@ window.NOTES_EN = {
     tried: 'Four bars are joined in a ring. The shortest can turn all the way round, and it carries another bar with it. The seven pens are clamped to that second bar: sleep sets how far along it, steps set how far out from it. Where an odd number of loops overlap the paper is black, and where an even number overlap it turns white again. Those white cells stay dark grey inside the loop of the day with most steps, and light grey inside the loop of the day with least sleep. The web version shows the arm turning all the time. Tap, and the seven pens close into one and spread again.',
     seen: 'With the wrong bar lengths the seven loops were nearly the same, like one loop traced seven times. The present lengths were picked from dozens of random thumbnails. The big circle used to be cut off at the corner; letting it leave only through the top edge, with its left side in line with the large number, settled the page.',
     src: 'Remade from GPT web-linkage-hinge, “Hinged, Not Yet a Body”. Claude version, final v5.'
+  },
+  stir: {
+    tried: 'The day runs from noon to noon, so sleep falls in the middle. Each unread letter is a whirl: its place from left to right is the hour it came, and the longer it has waited, the further it turns. A whirl only turns and never stretches the total, so every colour keeps its area. The web version stirs in one letter at a time, then undoes them in reverse order and arrives back at the straight bands. Tap to change direction.',
+    seen: 'Starting at midnight pushed the whole black block of sleep to the left edge, where it was too heavy. Starting at noon moved it to the centre and made it the subject. Nothing showed inside the black at first; a thin line for every hour made its pull visible. The arrival times are random, and this arrangement was picked from eighty.',
+    src: 'Remade from GPT web-twisted-ink, “The Ink Turns Back from the Edge”. Claude version, final v3.'
   },
   meet: {
     tried: 'Each day is a line, and every crossing of two lines becomes a parallelogram whose sides are the steps of those two days. Faces made this way always fill the outline exactly, with no gaps. Days over 5,500 steps are split into two walks. The longest day always stands upright and is inked black; measure straight down anywhere and the wall adds up to the same height. On the web, every few seconds one day shifts by itself, and a tap rearranges them all.',

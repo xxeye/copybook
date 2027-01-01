@@ -1,0 +1,193 @@
+<!doctype html>
+<!-- 攪過還在 · © xxeye · All rights reserved · https://xxeye.github.io/rights/ -->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noai, noimageai">
+<meta name="tdm-reservation" content="1">
+<link rel="license" href="/copybook/LICENSE.txt">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>攪過還在｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：一天照時間橫著排成色帶，每封還沒讀的信在它寄到的時刻攪一下，放越久轉越多；攪得再亂，每種顏色的面積都沒有變。">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  body:not(.eink) { background: #f4efe6; color: #182448; cursor: pointer; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; left: 40px; font: 13px/1.65 Bahnschrift, "DIN Alternate", "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .04em; white-space: pre; pointer-events: none; }
+  body.eink .hud { left: 60px; font-size: 14px; }
+  .title { display: inline-block; margin-bottom: 10px; font: 700 40px/1.2 Bahnschrift, "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .1em; }
+  :lang(en) .title { letter-spacing: .01em; line-height: 1.1; }
+  .big { display: block; margin: 0 0 16px -4px; font: 700 92px/.8 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  .unit { margin-left: 8px; font: 400 18px/1 Bahnschrift, "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .04em; }
+  .key { display: inline-block; box-sizing: border-box; width: 28px; height: 12px; margin-right: 10px; vertical-align: -1px; }
+  .note { display: block; margin-top: 12px; }
+  .foot { display: block; margin-top: 26px; font-size: 12px; }
+  a.mode { pointer-events: auto; color: inherit; text-underline-offset: 3px; }
+  #tl { top: 34px; }
+  #bl { bottom: 34px; }
+  body.eink #tl { top: 54px; }
+  body.eink #bl { bottom: 56px; }
+  @media (max-width: 699px) {
+    body:not(.eink) .hud { left: 20px; font-size: 12px; }
+    body:not(.eink) #tl { top: 18px; }
+    body:not(.eink) #bl { bottom: 16px; }
+    body:not(.eink) .title { font-size: 28px; margin-bottom: 4px; }
+    body:not(.eink) .big { font-size: 60px; margin: 0 0 10px -2px; }
+    body:not(.eink) .foot { margin-top: 8px; font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="bl"></div>
+</div>
+<!-- 模擬資料：一天的作息和《折入一天》同一份；信寄到的時刻是固定的亂數 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const LL = (zh, en) => Q.get('lang') === 'en' ? en : zh;
+  document.documentElement.lang = LL('zh-Hant', 'en');
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const STILL = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const $ = (id) => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const num = (k, d, a, b) => { const v = parseFloat(Q.get(k)); return isFinite(v) ? clamp(v, a, b) : d; };
+
+  // ?unread= 沒讀的信、?sleep= 睡幾小時、?busy= 行程長短的倍數，可換值
+  const N = Math.round(num('unread', 17, 0, 42)), SLEEP = num('sleep', 7.2, 0, 7.6), BUSY = num('busy', 1, 0, 1.1);
+  const DAY = [[0, SLEEP * 60, 'sleep'], [468, 25, 'walk'], [540, 120 * BUSY, 'busy'], [690, 90 * BUSY, 'busy'], [789, 28, 'walk'], [832, 105 * BUSY, 'busy'], [1020, 75 * BUSY, 'busy'], [1125, 26, 'walk']].filter((b) => b[1] > 0)
+    // 從中午排到隔天中午，睡覺就在中間；跨過中午的那段切成頭尾兩截
+    .flatMap(([s, l, k]) => (s < 720 && s + l > 720 ? [[s + 720, 720 - s, k], [0, s + l - 720, k]] : [[(s + 720) % 1440, l, k]]));
+  const COL = EINK ? { bg: '#fff', rest: '#fff', sleep: '#000', busy: '#b0b0b0', walk: '#5c5c5c', hour: '#fff', ink: '#111' }
+    : { bg: '#f4efe6', rest: '#ebc99e', sleep: '#182448', busy: '#d85432', walk: '#175e54', hour: '#7f8fd0', ink: '#182448' };
+
+  const rng = (s) => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  // 每封信：寄到的時刻 t（分）、高低、攪多大一圈、往哪邊、轉多少（放越久越多）
+  // 超過 17 封時每圈縮小，總共攪到的範圍差不多；不然線會被拉到細得畫不出來
+  const r = rng(num('seed', 53, 0, 1e6)), SMALL = Math.min(1, Math.sqrt(17 / N));
+  const MAIL = Array.from({ length: N }, (_, i) => {
+    const t = 60 + 1320 * (i + r()) / N, v = 0.12 + 0.76 * r(), big = r() < 0.34;
+    return { t, v, q: (big ? 0.42 + 0.14 * r() : 0.17 + 0.16 * r()) * SMALL, a: (r() < 0.5 ? -1 : 1) * (1.1 + 2.9 * (1440 - t) / 1440) };
+  });
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  let W, H, X, Y, BW, BH;
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight;
+    const D = EINK ? 2 : Math.min(2, devicePixelRatio || 1);
+    cv.width = W * D; cv.height = H * D; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(D, 0, 0, D, 0, 0);
+    const tall = W < 700 || W < H;
+    if (EINK) { X = 372; Y = 54; BW = 768; BH = 632; }
+    else if (tall) { const a = $('tl').getBoundingClientRect().bottom + 12, b = $('bl').getBoundingClientRect().top - 34; X = 20; BW = W - 40; BH = clamp(b - a, 120, BW * 1.15); Y = a + Math.max(0, b - a - BH) / 2; }
+    else { X = Math.max(330, W * 0.3); Y = H * 0.07; BW = W - X - H * 0.07; BH = H * 0.86; }
+    MAIL.forEach((m) => {
+      m.x = X + BW * m.t / 1440;
+      // 圈子不出框：框的四邊永遠是攪之前的樣子
+      m.R = Math.min(m.q * BH, m.x - X, X + BW - m.x, BH / 2);
+      m.y = clamp(Y + BH * m.v, Y + m.R, Y + BH - m.R);
+    });
+  }
+
+  // 攪一下＝圈內每一點繞圓心轉，越靠中心轉越多、到圈邊剛好不動。只有旋轉，所以面積一點都不會變
+  let K = MAIL.map(() => 1);
+  function warp(x, y) {
+    for (let i = 0; i < N; i++) {
+      if (!K[i]) continue;
+      const m = MAIL[i], dx = x - m.x, dy = y - m.y, q = (dx * dx + dy * dy) / (m.R * m.R);
+      if (q < 1) { const f = 1 - q, a = m.a * K[i] * f * f * f * 1.25, c = Math.cos(a), s = Math.sin(a); x = m.x + dx * c - dy * s; y = m.y + dx * s + dy * c; }
+    }
+    return [x, y];
+  }
+  // 一條直線攪過之後：點和點離太遠就在中間再補一點
+  const STEP = EINK ? 1 : 5, DEEP = EINK ? 10 : 7;
+  function side(x0, y0, x1, y1, out) {
+    const go = (u, a, v, b, d) => {
+      const L = Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+      if (d < DEEP || (L > STEP && d < 19)) { const m = (u + v) / 2, p = warp(x0 + (x1 - x0) * m, y0 + (y1 - y0) * m); go(u, a, m, p, d + 1); go(m, p, v, b, d + 1); } else out.push(b);
+    };
+    const a = warp(x0, y0), b = warp(x1, y1); out.push(a); go(0, a, 1, b, 0);
+  }
+  // 網頁版點比較疏，用二次曲線接起來才圓
+  function trace(P, join) {
+    if (join) ctx.lineTo(P[0][0], P[0][1]); else ctx.moveTo(P[0][0], P[0][1]);
+    for (let i = 1; i < P.length; i++) {
+      const p = P[i], n = P[i + 1];
+      if (EINK || !n) ctx.lineTo(p[0], p[1]); else ctx.quadraticCurveTo(p[0], p[1], (p[0] + n[0]) / 2, (p[1] + n[1]) / 2);
+    }
+  }
+  function draw() {
+    ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = COL.rest; ctx.fillRect(X, Y, BW, BH);
+    DAY.forEach(([s, len, kind]) => {
+      const a = X + BW * s / 1440, b = X + BW * (s + len) / 1440, L = [], R = [];
+      side(a, Y, a, Y + BH, L); side(b, Y + BH, b, Y, R);
+      ctx.beginPath(); trace(L); trace(R, true); ctx.closePath();
+      ctx.fillStyle = COL[kind]; ctx.fill();
+    });
+    // 睡著的每一個整點是一條細線，跟著一起被攪
+    ctx.strokeStyle = COL.hour; ctx.lineWidth = EINK ? 1.3 : 1.2; ctx.lineJoin = 'round';
+    DAY.forEach(([s, len, kind]) => {
+      if (kind !== 'sleep') return;
+      for (let t = s + 60; t < s + len - 5; t += 60) { const x = X + BW * t / 1440, P = []; side(x, Y, x, Y + BH, P); ctx.beginPath(); trace(P); ctx.stroke(); }
+    });
+    if (EINK) { ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.strokeRect(X, Y, BW, BH); }
+    // 框下的鐘點
+    ctx.fillStyle = COL.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.font = `${EINK ? 12 : 11}px Bahnschrift, "DIN Alternate", sans-serif`;
+    [12, 18, 0, 6, 12].forEach((n, i) => { const x = X + BW * i / 4; ctx.textAlign = i === 0 ? 'left' : i === 4 ? 'right' : 'center'; ctx.fillRect(clamp(x - 0.5, X, X + BW - 1), Y + BH + 3, 1, 5); ctx.fillText(String(n).padStart(2, '0'), x, Y + BH + 12); });
+  }
+
+  const h = (k) => (DAY.filter((b) => b[2] === k).reduce((s, b) => s + b[1], 0) / 60).toFixed(1);
+  const rest = ((1440 - DAY.reduce((s, b) => s + b[1], 0)) / 60).toFixed(1);
+  const key = (k) => `<i class="key" style="background:${COL[k]}${k === 'rest' && EINK ? ';border:1px solid #000' : ''}"></i>`;
+  $('tl').innerHTML = `<span class="title">${LL('攪過還在', 'Stirred,\nStill There')}</span>
+${LL('中午到隔天中午，從左排到右\n每封沒讀的信，在寄到的時刻攪一下\n放越久，轉越多', 'Noon to noon, laid left to right.\nEach unread letter stirs it\nat the hour it came;\nthe longer it waits, the more it turns')}`;
+  $('bl').innerHTML = `<span class="big"><span id="n">${N}</span><span class="unit">${LL('封沒讀', 'unread')}</span></span>${key('sleep')}${LL(`睡覺 ${h("sleep")} 小時，細線隔一小時`, `asleep ${h("sleep")} h, a line every hour`)}
+${key('busy')}${LL(`行程 ${h('busy')} 小時`, `booked ${h('busy')} h`)}
+${key('walk')}${LL(`走路 ${h('walk')} 小時`, `walking ${h('walk')} h`)}
+${key('rest')}${LL(`其餘 ${rest} 小時`, `everything else ${rest} h`)}<span class="note">${LL('攪得再亂，每一塊都沒變少', 'However stirred, none of it shrinks')}</span><span class="foot">${EINK ? '' : LL('點一下，倒回去\n', 'Tap to unstir\n')}${LL('模擬資料', 'Simulated')} · <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')}</a>\nxxeye · xxeye.github.io/rights</span>`;
+
+  setup();
+  if (EINK) { if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200); draw(); return; }
+
+  // p：攪到第幾封（小數＝正在攪）。一封一封攪完，停一下，再照相反的順序倒回去，會剛好回到原樣
+  const ease = (x) => x * x * (3 - 2 * x), END = N + 0.6;
+  let p = STILL ? END : N * 0.45, dir = 1, hold = 0, last = performance.now(), shown = -1;
+  const set = () => { K = MAIL.map((_, i) => ease(clamp((p - i) / 1.6, 0, 1))); const n = Math.min(N, Math.round(p)); if (n !== shown) { shown = n; $('n').textContent = n; } };
+  function frame(time) {
+    const dt = clamp((time - last) / 1000, 0, 0.05); last = time;
+    if (hold > 0) { hold -= dt; if (hold <= 0) dir = p > 0 ? -1 : 1; } else if (N) {
+      p += dir * dt * (dir > 0 ? 0.9 : 1.8);
+      if (p >= END) { p = END; hold = 8; } else if (p <= 0) { p = 0; hold = 2.5; }
+      set(); draw();
+    }
+    requestAnimationFrame(frame);
+  }
+  set(); draw();
+  if (!STILL) requestAnimationFrame(frame);
+  addEventListener('click', (e) => { if (e.target.closest('a') || !N) return; if (STILL) { p = p > 0 ? 0 : END; set(); draw(); } else { hold = 0; dir = p >= END ? -1 : p <= 0 ? 1 : -dir; } });
+  let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(); }, 120); });
+})();
+</script>
+<script>/* xxeye signature */(() => {
+  console.log('%c' + document.title + '%c\n\u00a9 xxeye \u00b7 All rights reserved \u00b7 https://xxeye.github.io/rights/', 'font:600 13px serif', 'font:11px monospace;color:#888');
+  let k = '';
+  addEventListener('keydown', (e) => {
+    k = (k + (e.key || '')).slice(-5).toLowerCase();
+    if (k !== 'xxeye') return;
+    const d = document.createElement('div');
+    d.textContent = 'xxeye \u00b7 xxeye.github.io/rights';
+    d.style.cssText = 'position:fixed;inset:auto 0 42% 0;text-align:center;font:300 28px/1 Bahnschrift,"Segoe UI",sans-serif;letter-spacing:.3em;color:currentColor;opacity:0;transition:opacity .8s;pointer-events:none;z-index:9;mix-blend-mode:difference;color:#fff';
+    document.body.appendChild(d);
+    requestAnimationFrame(() => { d.style.opacity = '.8'; });
+    setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 900); }, 3500);
+  });
+})();</script>
+</body>
+</html>
