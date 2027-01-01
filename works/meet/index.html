@@ -1,0 +1,184 @@
+<!doctype html>
+<!-- 兩天碰面 · © xxeye · All rights reserved · https://xxeye.github.io/rights/ -->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noai, noimageai">
+<meta name="tdm-reservation" content="1">
+<link rel="license" href="/copybook/LICENSE.txt">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>兩天碰面｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：七天的步數各給一個方向，任兩天碰在一起就是一個面，面的兩邊長短是那兩天的步數；走最多那天是一道黑牆。">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  body:not(.eink) { background: #1c1320; color: #f6e3c8; cursor: pointer; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; left: 40px; font: 13px/1.6 Bahnschrift, "DIN Alternate", "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .04em; white-space: pre; pointer-events: none; }
+  body.eink .hud { left: 64px; font-size: 14px; }
+  .title { font: 700 40px/1.35 Bahnschrift, "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .1em; }
+  .dim { opacity: .74; }
+  body.eink .dim { opacity: 1; }
+  .big { display: block; margin: 0 0 14px -4px; font: 700 92px/.8 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  .key { display: inline-block; width: 28px; height: 10px; margin-right: 10px; }
+  a.mode { pointer-events: auto; color: inherit; text-decoration: none; }
+  a.mode:hover, a.mode:focus-visible { text-decoration: underline; }
+  #tl { top: 32px; }
+  #bl { bottom: 34px; }
+  body.eink #tl { top: 53px; }
+  body.eink #bl { bottom: 60px; }
+  .unit { margin-left: 6px; font: 400 18px/1 Bahnschrift, "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .04em; }
+  .foot { display: block; margin-top: 34px; font-size: 12px; }
+  :lang(en) .title { letter-spacing: .01em; line-height: 1.1; display: inline-block; margin-bottom: 8px; }
+  @media (max-width: 699px) {
+    body:not(.eink) .hud { left: 20px; font-size: 12px; }
+    body:not(.eink) #tl { top: 18px; }
+    body:not(.eink) #bl { bottom: 16px; }
+    body:not(.eink) .title { font-size: 28px; }
+    body:not(.eink) .big { font-size: 64px; margin-left: -2px; }
+    body:not(.eink) .foot { margin-top: 12px; font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="bl"></div>
+</div>
+<!-- 七日步數：模擬資料，和《一臂七筆》《七節》同一份 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const LL = (zh, en) => Q.get('lang') === 'en' ? en : zh;
+  document.documentElement.lang = LL('zh-Hant', 'en');
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const STILL = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const $ = (id) => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), PI = Math.PI;
+
+  const STEPS = [5900, 7940, 4200, 9420, 7100, 5300, 3840];
+  // ?steps=a,b,…（七個數，舊到新）可換值
+  (Q.get('steps') || '').split(',').slice(0, 7).forEach((v, i) => { if (v.trim() !== '' && isFinite(+v)) STEPS[i] = clamp(+v, 0, 30000); });
+  const most = STEPS.indexOf(Math.max(...STEPS));
+  // 七天排成七個方向，照日子順序轉；走最多那天固定站直，它的面就是直立的牆
+  const DAYS = STEPS.map((_, s) => (s + most + 4) % 7);
+
+  const rng = (s) => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const angle = (s, t) => { const a = (s + 0.5) / 7 * PI; return ((Math.atan2(Math.sin(a) * 0.72, Math.cos(a)) + PI) % PI) + (t === undefined || DAYS[s] === most ? 0 : 0.07 * Math.sin(t / 3.1 + s * 1.7)); };
+
+  // 每天一條線（走超過 5,500 步的日子分成兩趟、兩條線）。線和線的交點＝一個面；線怎麼擺，決定面排在哪
+  const LINES = [];
+  DAYS.forEach((d, s) => {
+    const r = rng(77 + s), q = 0.34 + 0.32 * r(), cut = STEPS[d] > 5500 ? [q, 1 - q] : [1];
+    cut.forEach((f, m) => { if (STEPS[d] > 0) LINES.push({ s, d, m, k: cut.length, len: STEPS[d] * f }); });
+  });
+  const BASE = LINES.map((l) => angle(l.s)).map((a) => [Math.cos(a), Math.sin(a)]);
+  const PAIRS = [];
+  LINES.forEach((a, i) => LINES.forEach((b, j) => { if (j > i && a.s !== b.s) PAIRS.push([i, j]); }));
+  function offsets(seed) {
+    return LINES.map((l) => { const r = rng(seed * 97 + l.s), c = (r() - 0.5) * 1.3, gap = 0.3 + 0.7 * r(); return c + (l.m - (l.k - 1) / 2) * gap; });
+  }
+  // 一個面站的位置：它的交點在哪些線的正面，就往那些線的方向各走一步
+  const place = (C) => PAIRS.map(([i, j]) => {
+    const A = BASE[i], B = BASE[j], d = A[0] * B[1] - A[1] * B[0];
+    const x = (C[i] * B[1] - C[j] * A[1]) / d, y = (A[0] * C[j] - B[0] * C[i]) / d;
+    return LINES.map((_, k) => (k !== i && k !== j && x * BASE[k][0] + y * BASE[k][1] > C[k] ? 1 : 0));
+  });
+
+  const COL = EINK
+    ? { bg: '#fff', wall: ['#000', '#000'], next: '#bebebe', tone: ['#fff', '#fff'] }
+    : { bg: '#1c1320', wall: ['#e4472b', '#b92f24'], next: '#9e4b78', tone: ['#ead8bb', '#d9a684'] };
+  const mostSlot = DAYS.indexOf(most), next = STEPS.reduce((b, v, i) => (i !== most && (b < 0 || v > STEPS[b]) ? i : b), -1), nextSlot = DAYS.indexOf(next);
+  const FILL = PAIRS.map(([i, j]) => {
+    const a = angle(LINES[i].s), b = angle(LINES[j].s), g = (a + b) / 2 + (Math.abs(b - a) > PI / 2 ? PI / 2 : 0);
+    if (LINES[i].s === mostSlot || LINES[j].s === mostSlot) return { wall: 1, c: COL.wall[(LINES[i].s === mostSlot ? LINES[j].s : LINES[i].s) > mostSlot ? 0 : 1] };
+    const c = Math.cos(2 * (g - 0.5));
+    if (LINES[i].s === nextSlot || LINES[j].s === nextSlot) return { c: COL.next };
+    return { c: COL.tone[c > -0.1 ? 0 : 1] };
+  });
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  let W, H, Z, CX, CY;
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight;
+    const D = EINK ? 2 : Math.min(2, devicePixelRatio || 1);
+    cv.width = W * D; cv.height = H * D; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(D, 0, 0, D, 0, 0); ctx.lineJoin = 'round';
+    let w = 1, h = 1; LINES.forEach((l, k) => { w += Math.abs(BASE[k][0]) * l.len; h += Math.abs(BASE[k][1]) * l.len; });
+    const tall = W < 700 || W < H, m = EINK ? 0.05 : 0.03;
+    const box = tall ? [W * 0.04, 158, W * 0.92, H - 400] : [Math.max(300, W * 0.335), H * (0.035 + m), W * 0.632, H * (0.93 - 2 * m)];
+    Z = Math.min(box[2] / w, box[3] / h);
+    CX = tall ? W / 2 : box[0] + box[2] - w * Z / 2 - Math.max(0, box[2] - w * Z) * 0.35 - (EINK ? 15 : W * 0.03); CY = box[1] + box[3] / 2;
+  }
+
+  // P：每個面對每條線站在哪一側（0–1，搬家途中是小數）
+  function draw(P, t) {
+    const V = LINES.map((l) => { const a = angle(l.s, t); return [Math.cos(a) * l.len * Z, Math.sin(a) * l.len * Z]; });
+    let sx = 0, sy = 0; V.forEach((v) => { sx += v[0]; sy += v[1]; });
+    const ox = CX - sx / 2, oy = CY - sy / 2;
+    ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H);
+    PAIRS.forEach(([i, j], n) => {
+      let x = ox, y = oy; const p = P[n];
+      for (let k = 0; k < p.length; k++) if (p[k]) { x += V[k][0] * p[k]; y += V[k][1] * p[k]; }
+      const a = V[i], b = V[j], f = FILL[n];
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + a[0], y + a[1]); ctx.lineTo(x + a[0] + b[0], y + a[1] + b[1]); ctx.lineTo(x + b[0], y + b[1]); ctx.closePath();
+      ctx.fillStyle = f.c; ctx.fill();
+      ctx.strokeStyle = EINK ? '#fff' : COL.bg; ctx.lineWidth = EINK ? 1.5 : 1.4; ctx.stroke();
+    });
+    // 電子書版：牆裡面的分線是白的，其餘的面一律同一種黑線（最後描，才不會被白縫吃掉）
+    if (EINK) PAIRS.forEach(([i, j], n) => {
+      if (FILL[n].wall) return;
+      let x = ox, y = oy; P[n].forEach((q, k) => { x += V[k][0] * q; y += V[k][1] * q; });
+      const a = V[i], b = V[j];
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + a[0], y + a[1]); ctx.lineTo(x + a[0] + b[0], y + a[1] + b[1]); ctx.lineTo(x + b[0], y + b[1]); ctx.closePath();
+      ctx.strokeStyle = '#000'; ctx.lineWidth = 1.6; ctx.stroke();
+    });
+  }
+
+  $('tl').innerHTML = `<span class="title">${LL('兩天碰面', 'Where Two\nDays Meet')}</span>
+<span class="dim">${LL('七天，七個方向\n任兩天碰在一起，就是一個面\n面的兩邊多長，看那兩天走多少', 'Seven days, seven directions.\nAny two that meet make a face,\nits sides as long as their steps')}</span>`;
+  const key = (c) => `<i class="key" style="background:${c}"></i>`, num = (v) => v.toLocaleString('en-US');
+  $('bl').innerHTML = `<span class="big">${num(STEPS[most])}<span class="unit">${LL('步', 'steps')}</span></span>${key(COL.wall[0])}${LL('走最多那天，牆高加起來到處一樣', 'longest day, same total height throughout')}
+${key(COL.next)}${LL(`第二多那天，${num(STEPS[next])} 步`, `second longest, ${num(STEPS[next])} steps`)}<span class="foot dim">${EINK ? '' : LL('點一下，重新碰一次\n', 'Tap: let them meet again\n')}${LL('模擬資料', 'Simulated')} · <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版 ↗', 'E-paper ↗')}</a>\nxxeye · xxeye.github.io/rights</span>`;
+
+  let seed = Number(Q.get('seed')) || 35;
+  let C = offsets(seed), to = place(C), from = to;
+  setup();
+  if (EINK) { if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200); draw(to); return; }
+
+  const ease = (x) => x * x * (3 - 2 * x), r = rng(5);
+  let t0 = performance.now() - 1e6, dur = 2.2, last = performance.now();
+  const wait = PAIRS.map(() => r());
+  const now = (time) => { const s = (time - t0) / 1000; return to.map((p, n) => { const e = ease(clamp((s - wait[n] * dur * 0.5) / (dur * 0.5), 0, 1)); return e >= 1 ? p : p.map((v, k) => from[n][k] + (v - from[n][k]) * e); }); };
+  const move = (next, d) => { const time = performance.now(); from = now(time); C = next; to = place(C); t0 = time; dur = d; last = time; };
+  function frame(time) {
+    // 沒人動它時，每隔幾秒有一天自己挪一下，幾個面跟著換位置
+    if (time - last > 5200) { const s = Math.floor(r() * 7), d = (r() - 0.5) * 1.3; const was = C.filter((_, k) => LINES[k].s === s), mid = was.reduce((a, b) => a + b, 0) / (was.length || 1); move(C.map((c, k) => (LINES[k].s === s ? c - mid + d : c)), 2.6); }
+    draw(now(time), time / 1000);
+    requestAnimationFrame(frame);
+  }
+  if (STILL) draw(to); else requestAnimationFrame(frame);
+  addEventListener('click', (e) => { if (e.target.closest('a')) return; seed++; if (STILL) { C = offsets(seed); to = place(C); draw(to); } else move(offsets(seed), 3); });
+  let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); if (STILL) draw(to); }, 120); });
+})();
+</script>
+<script>/* xxeye signature */(() => {
+  console.log('%c' + document.title + '%c\n\u00a9 xxeye \u00b7 All rights reserved \u00b7 https://xxeye.github.io/rights/', 'font:600 13px serif', 'font:11px monospace;color:#888');
+  let k = '';
+  addEventListener('keydown', (e) => {
+    k = (k + (e.key || '')).slice(-5).toLowerCase();
+    if (k !== 'xxeye') return;
+    const d = document.createElement('div');
+    d.textContent = 'xxeye \u00b7 xxeye.github.io/rights';
+    d.style.cssText = 'position:fixed;inset:auto 0 42% 0;text-align:center;font:300 28px/1 Bahnschrift,"Segoe UI",sans-serif;letter-spacing:.3em;color:currentColor;opacity:0;transition:opacity .8s;pointer-events:none;z-index:9;mix-blend-mode:difference;color:#fff';
+    document.body.appendChild(d);
+    requestAnimationFrame(() => { d.style.opacity = '.8'; });
+    setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 900); }, 3500);
+  });
+})();</script>
+</body>
+</html>

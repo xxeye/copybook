@@ -33,5 +33,6 @@ window.LINES_EN = {
   seam: 'Eight readings bend one standing plate; the larger the reading, the tighter the bend. It stops when only a doorway is left between the two ends.',
   arm: 'One arm holds seven pens, each placed by a day’s sleep and steps. One turn of the arm draws seven loops.',
   arago: 'The more quota used, the larger the disc that blocks the light. However large the shadow, one bright point stays at its centre.',
+  meet: 'Seven days, seven directions. Any two that meet make a face, and the longest day becomes the wall that winds between them.',
   dispatch: 'One letter, one line: all enter through one gate; past the switch the unread rise and the read sink, crossing as they go.',
 };

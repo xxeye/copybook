@@ -31,6 +31,7 @@ window.PRESETS_EN = {
   sandpile: ['Snapshot', 'About half the sand', 'Gap further away'],
   facets: ['Snapshot', 'Reversed', 'Small to large'],
   links: ['Snapshot', 'Reversed', 'Small to large'],
+  meet: ['Snapshot', 'A little less each day', 'Every day the same'],
   arago: ['Snapshot', 'Just reset', 'Only one with room left'],
   arm: ['Snapshot', 'Less every day', 'More steps every day'],
   seam: ['Snapshot', 'Small to large', 'Large and small in turn'],
@@ -196,6 +197,11 @@ window.NOTES_EN = {
     tried: 'Four bars are joined in a ring. The shortest can turn all the way round, and it carries another bar with it. The seven pens are clamped to that second bar: sleep sets how far along it, steps set how far out from it. Where an odd number of loops overlap the paper is black, and where an even number overlap it turns white again. Those white cells stay dark grey inside the loop of the day with most steps, and light grey inside the loop of the day with least sleep. The web version shows the arm turning all the time. Tap, and the seven pens close into one and spread again.',
     seen: 'With the wrong bar lengths the seven loops were nearly the same, like one loop traced seven times. The present lengths were picked from dozens of random thumbnails. The big circle used to be cut off at the corner; letting it leave only through the top edge, with its left side in line with the large number, settled the page.',
     src: 'Remade from GPT web-linkage-hinge, “Hinged, Not Yet a Body”. Claude version, final v5.'
+  },
+  meet: {
+    tried: 'Each day is a line, and every crossing of two lines becomes a parallelogram whose sides are the steps of those two days. Faces made this way always fill the outline exactly, with no gaps. Days over 5,500 steps are split into two walks. The longest day always stands upright and is inked black; measure straight down anywhere and the wall adds up to the same height. On the web, every few seconds one day shifts by itself, and a tap rearranges them all.',
+    seen: 'At first the greys followed the direction each face was turned. It looked solid, but the grey meant nothing. Keeping grey for the second longest day and leaving the rest white took away weight and made it feel more like a theatre. The arrangement is random; this one was picked from forty.',
+    src: 'Remade from GPT web-phason, “The Window Moved”. Claude version, final v3.'
   },
   arago: {
     tried: 'The percentage used is the area of the disc. Light bends round the edge of a disc and gathers again at the exact centre of its shadow. This is real physics, shown by experiment two hundred years ago. In the e-paper version each shadow is a single spiral line, thicker where it is darker, and blacker ink means more used. On the web, red, green and blue light each bend by their own amount, so the halos split into colour. Tap to bring the light back in.',
