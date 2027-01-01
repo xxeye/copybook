@@ -237,7 +237,7 @@ if (typeof module !== 'undefined') module.exports = TRACE;
 
     // 模擬標示（資料不是即時的）
     oc.textAlign = 'left'; oc.font = `10px ${MONO}`; oc.fillStyle = c(EINK ? 0.85 : 0.45);
-    oc.fillText(LL(`模擬快照 ${D.date} ${D.time}   改作自 GPT 13《熱與電的訪跡》`, `Simulated ${D.date} ${D.time}   After GPT no. 13`), 24, 66);
+    oc.fillText(LL(`模擬快照 ${D.date} ${D.time}   改作自 GPT 13《熱與電的訪跡》`, `Simulated ${D.date} ${D.time}   After GPT no. 13`) + (NAR ? '' : '   xxeye · xxeye.github.io/rights'), 24, 66);
   }
 
   function drawEink() {

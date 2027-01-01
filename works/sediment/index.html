@@ -166,7 +166,7 @@
     $('bl').style.cssText = 'left:24px;bottom:36px';
     $('bl').innerHTML = `<span class="big">${TOTAL}</span> ${LL('步', 'steps')} <span class="dim">${LL('七日', '7 days')}</span>   <span class="big">${MAILS}</span> ${LL('封信', 'emails')}`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `<span class="dim">${LL('模擬', 'Simulated')} ${DAYS[0].date}–${DAYS[6].date}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
+    $('br').innerHTML = `<span class="dim">${LL('模擬', 'Simulated')} ${DAYS[0].date}–${DAYS[6].date}${EINK || innerWidth > 999 ? ' · xxeye · xxeye.github.io/rights' : ''}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
 
   setup();

@@ -223,7 +223,7 @@
     $('bl').innerHTML = LL('<span class="dim">緯線＝資料的 ASCII 條碼　亮段長＝數值比例　帶寬、細密度隨數值\n經線＝小時　虛線＝快照時刻</span>', '<span class="dim">Weft: readings as ASCII bars; the lit length is the value\nWarp: hours; the dashed line is the time of reading</span>');
     if (NAR) $('bl').innerHTML = `<span class="dim">${LL('緯線＝資料的 ASCII 條碼，亮段長＝數值\n經線＝小時，虛線＝快照時刻', 'Weft: readings as ASCII bars\nWarp: hours of the day')}</span>`;
     $('br').style.cssText = NAR ? 'right:24px;top:24px;text-align:right' : 'right:24px;bottom:50px;text-align:right';
-    $('br').innerHTML = `<span class="dim">${LL('模擬快照', 'Simulated')} ${D.date} ${D.time}</span>\n<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
+    $('br').innerHTML = `<span class="dim">${LL('模擬快照', 'Simulated')} ${D.date} ${D.time}${EINK || innerWidth > 999 ? ' · xxeye · xxeye.github.io/rights' : ''}</span>\n<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
 
   setup();

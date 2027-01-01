@@ -157,7 +157,7 @@
     $('bl').style.cssText = 'left:24px;bottom:36px';
     $('bl').innerHTML = `<span class="big">${todo}</span> ${LL('待辦 → 左晶核', 'to-dos → left core')} <span class="dim">${NA} ${LL('粒', 'grains')}</span>`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `${LL('右晶核', 'Right core')} <span class="dim">${NB} ${LL('粒', 'grains')}</span> ← ${LL('錯誤紀錄', 'errors logged')} <span class="big">${err}</span>\n<span class="dim">${LL('模擬快照', 'Simulated snapshot')} ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
+    $('br').innerHTML = `${LL('右晶核', 'Right core')} <span class="dim">${NB} ${LL('粒', 'grains')}</span> ← ${LL('錯誤紀錄', 'errors logged')} <span class="big">${err}</span>\n<span class="dim">${LL('模擬快照', 'Simulated snapshot')} ${D.date} ${D.time}${EINK || innerWidth > 999 ? ' · xxeye · xxeye.github.io/rights' : ''}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
   function readout() { $('tr').innerHTML = `<span class="dim">DIFFUSION-LIMITED AGGREGATION · LATTICE ${C}px\nPARTICLES ${n} / ${NA + NB}</span>`; }
 

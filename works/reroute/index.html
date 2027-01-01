@@ -234,7 +234,7 @@
     $('bl').innerHTML = `<span style="font-size:26px;line-height:1;letter-spacing:-0.02em">${steps}</span> ${LL('步', 'steps')}  [IN] <span class="dim">→ ${LL('終點', 'ends')} ${Math.round(1500 + 2500 * clamp(steps / 10000, 0, 1.2))}</span>    ${f(outs[0])}\n${f(outs[1])}    ${f(outs[2])}`;
     if (NAR) $('bl').innerHTML = `<span style="font-size:22px;line-height:1;letter-spacing:-0.02em">${steps}</span> ${LL('步', 'steps')}\n<span style="letter-spacing:0">${outs.map((o) => `${o.n} ${o.id} ${o.v}${o.u}`).join('  ')}</span>`;
     $('br').style.cssText = NAR ? 'left:24px;bottom:14px' : 'right:24px;bottom:50px;text-align:right';
-    $('br').innerHTML = `<span class="dim">${LL('模擬快照', 'Simulated')} ${D.date} ${D.time}</span>${NAR ? '  ' : '\n'}<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
+    $('br').innerHTML = `<span class="dim">${LL('模擬快照', 'Simulated')} ${D.date} ${D.time}${EINK || innerWidth > 999 ? ' · xxeye · xxeye.github.io/rights' : ''}</span>${NAR ? '  ' : '\n'}<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
     readout();
   }
   function readout() {

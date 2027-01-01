@@ -139,7 +139,7 @@ ${LL('頂面刻著反字', 'Its number cut in reverse')}</span>`;
     $('bl').style.cssText = 'left:24px;bottom:36px';
     $('bl').innerHTML = `<span class="big">${OUT}</span> °C <span class="dim">${LL('室外', 'outdoors')}</span>   <span class="big">${CORE}</span> °C <span class="dim">${LL('Pi 核心', 'Pi core')}</span>`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `<span class="dim">${LL('模擬讀值', 'Simulated readings')}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
+    $('br').innerHTML = `<span class="dim">${LL('模擬讀值', 'Simulated readings')}${EINK || innerWidth > 999 ? ' · xxeye · xxeye.github.io/rights' : ''}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
 
   setup();

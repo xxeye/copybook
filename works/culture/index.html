@@ -173,7 +173,7 @@
     $('bl').style.cssText = 'left:24px;bottom:36px';
     $('bl').innerHTML = `<span class="big">${mem}%</span>  ${LL('記憶體 → 槽 A', 'memory → tank A')}  <span class="dim">f ${A[0].toFixed(4)}  k ${A[1].toFixed(4)}</span>`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `<span class="dim">f ${B[0].toFixed(4)}  k ${B[1].toFixed(4)}</span>  ${LL('槽 B ← 磁碟', 'tank B ← disk')}  <span class="big">${disk}%</span>\n<span class="dim">${LL('模擬快照', 'Simulated snapshot')} ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
+    $('br').innerHTML = `<span class="dim">f ${B[0].toFixed(4)}  k ${B[1].toFixed(4)}</span>  ${LL('槽 B ← 磁碟', 'tank B ← disk')}  <span class="big">${disk}%</span>\n<span class="dim">${LL('模擬快照', 'Simulated snapshot')} ${D.date} ${D.time}${EINK || innerWidth > 999 ? ' · xxeye · xxeye.github.io/rights' : ''}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
     readout();
   }
   function readout() {

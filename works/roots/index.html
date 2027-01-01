@@ -223,7 +223,7 @@
     $('bl').style.cssText = 'left:24px;bottom:36px';
     $('bl').innerHTML = `<span class="big">${todo}</span> ${LL('待辦 → 枝冠', 'to-dos → crown')} <span class="dim">${NA} ${LL('點', 'points')}</span>`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `${LL('根系', 'Roots')} <span class="dim">${NB} ${LL('點', 'points')}</span> ← ${LL('待審＋提醒', 'reviews + reminders')} <span class="big">${review}</span>\n<span class="dim">${LL('模擬快照', 'Simulated snapshot')} ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
+    $('br').innerHTML = `${LL('根系', 'Roots')} <span class="dim">${NB} ${LL('點', 'points')}</span> ← ${LL('待審＋提醒', 'reviews + reminders')} <span class="big">${review}</span>\n<span class="dim">${LL('模擬快照', 'Simulated snapshot')} ${D.date} ${D.time}${EINK || innerWidth > 999 ? ' · xxeye · xxeye.github.io/rights' : ''}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
   function readout() {
     let left = 0; for (let a = 0; a < alive.length; a++) left += alive[a];

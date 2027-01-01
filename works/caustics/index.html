@@ -143,7 +143,7 @@
     $('bl').style.cssText = 'left:24px;bottom:36px';
     $('bl').innerHTML = `<span class="big">${temp}°</span> ${LL(D.weather.location + '室外溫度 → 水面起伏', 'outdoors → swell')} <span class="dim">×${FOCUS.toFixed(2)}</span>`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `${LL('波紋', 'Ripple')} <span class="dim">λ ${LAM.toFixed(0)}px</span> ← ${LL('風扇轉速', 'fan speed')} <span class="big">${rpm}</span> rpm\n<span class="dim">${LL('模擬快照', 'Simulated snapshot')} ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
+    $('br').innerHTML = `${LL('波紋', 'Ripple')} <span class="dim">λ ${LAM.toFixed(0)}px</span> ← ${LL('風扇轉速', 'fan speed')} <span class="big">${rpm}</span> rpm\n<span class="dim">${LL('模擬快照', 'Simulated snapshot')} ${D.date} ${D.time}${EINK || innerWidth > 999 ? ' · xxeye · xxeye.github.io/rights' : ''}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
 
   setup(); hud();

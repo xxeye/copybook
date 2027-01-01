@@ -196,7 +196,7 @@
     $('bl').style.cssText = 'left:24px;bottom:36px';
     $('bl').innerHTML = `<span class="big">${h(sum('睡眠'))}</span> ${LL('小時睡眠', 'h sleep')}   <span class="big">${h(sum('行程'))}</span> ${LL('小時行程', 'h plans')}   <span class="big">${sum('步行')}</span> ${LL('分鐘步行', 'min walk')}`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `<span class="dim">${LL('模擬', 'Simulated')} ${D.date}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
+    $('br').innerHTML = `<span class="dim">${LL('模擬', 'Simulated')} ${D.date}${EINK || innerWidth > 999 ? ' · xxeye · xxeye.github.io/rights' : ''}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
 
   setup();

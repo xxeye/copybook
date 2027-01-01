@@ -122,7 +122,7 @@
     $('bl').style.cssText = 'left:24px;bottom:36px';
     $('bl').innerHTML = `<span class="big">${five}%</span> ${LL('5 小時額度剩餘 → 波源 A', '5-hour quota left → source A')} <span class="dim">λ ${LA.toFixed(1)}</span>`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `${LL('波源 B', 'Source B')} <span class="dim">λ ${LB.toFixed(1)}</span> ← ${LL('每週額度剩餘', 'weekly quota left')} <span class="big">${week}%</span>\n<span class="dim">${LL('模擬快照', 'Simulated snapshot')} ${D.date} ${D.time}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
+    $('br').innerHTML = `${LL('波源 B', 'Source B')} <span class="dim">λ ${LB.toFixed(1)}</span> ← ${LL('每週額度剩餘', 'weekly quota left')} <span class="big">${week}%</span>\n<span class="dim">${LL('模擬快照', 'Simulated snapshot')} ${D.date} ${D.time}${EINK || innerWidth > 999 ? ' · xxeye · xxeye.github.io/rights' : ''}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
 
   setup(); hud();

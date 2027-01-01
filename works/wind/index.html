@@ -277,7 +277,7 @@
     // 標籤移到下方資訊帶（Gemini #2），流場上只留 ①② 小記號
     $('lab1').style.display = $('lab2').style.display = 'none';
     $('br').style.cssText = NAR ? 'left:24px;bottom:14px' : 'right:24px;bottom:50px;text-align:right';
-    $('br').innerHTML = `<span class="dim">${LL('模擬快照', 'Simulated')} ${D.date} ${D.time}</span>${NAR ? '  ' : '\n'}<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
+    $('br').innerHTML = `<span class="dim">${LL('模擬快照', 'Simulated')} ${D.date} ${D.time}${EINK || innerWidth > 999 ? ' · xxeye · xxeye.github.io/rights' : ''}</span>${NAR ? '  ' : '\n'}<a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
     $('bl').style.cssText = NAR ? 'left:24px;bottom:42px' : 'left:24px;bottom:50px';
     updateReadout(0, 0);
   }

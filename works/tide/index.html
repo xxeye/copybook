@@ -136,7 +136,7 @@ ${LL('線擠在一起變黑，拉開變白', 'Pressed, black; apart, white')}</s
     $('bl').style.cssText = 'left:24px;bottom:36px';
     $('bl').innerHTML = `<span class="big">${mS.toFixed(1)}</span> <span class="dim">${LL('小時平均睡眠', 'h mean sleep')}</span>   <span class="big">${mT.toFixed(1)}</span> <span class="dim">${LL('°C 平均氣溫', '°C mean')}</span>`;
     $('br').style.cssText = 'right:24px;bottom:36px;text-align:right';
-    $('br').innerHTML = `<span class="dim">${LL('模擬讀值', 'Simulated readings')}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
+    $('br').innerHTML = `<span class="dim">${LL('模擬讀值', 'Simulated readings')}${EINK || innerWidth > 999 ? ' · xxeye · xxeye.github.io/rights' : ''}</span>  <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')} ↗</a>`;
   }
 
   setup();
