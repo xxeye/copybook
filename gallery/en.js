@@ -36,4 +36,5 @@ window.LINES_EN = {
   stir: 'A day laid out in straight bands, stirred once by each unread letter at the hour it came. However tangled it gets, there is exactly as much sleep as before.',
   meet: 'Seven days, seven directions. Any two that meet make a face, and the longest day becomes the wall that winds between them.',
   dispatch: 'One letter, one line: all enter through one gate; past the switch the unread rise and the read sink, crossing as they go.',
+  hung: 'A cloth nailed to the wall. Each thing not yet done is a lead weight, heavier the longer it waits, and the folds are what they pull out of it.',
 };

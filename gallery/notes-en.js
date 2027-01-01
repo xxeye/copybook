@@ -32,6 +32,7 @@ window.PRESETS_EN = {
   facets: ['Snapshot', 'Reversed', 'Small to large'],
   links: ['Snapshot', 'Reversed', 'Small to large'],
   stir: ['Snapshot', 'Only three left', 'Nothing read'],
+  hung: ['Snapshot', 'One left', 'All done'],
   meet: ['Snapshot', 'A little less each day', 'Every day the same'],
   arago: ['Snapshot', 'Just reset', 'Only one with room left'],
   arm: ['Snapshot', 'Less every day', 'More steps every day'],
@@ -218,5 +219,10 @@ window.NOTES_EN = {
     tried: 'The plate has a fixed length, and every reading gets an equal stretch of it. The bottom edge bends in the given order and the top edge in reverse, so the two do not line up and the wall twists. The whole plate keeps bending until its two ends are one doorway apart; the order decides the angle at which that happens. In the e-paper version every engraved line follows the wall and is perfectly straight. Tap the web version and the plate relaxes into an even arc, then bends again in a new order.',
     seen: 'At first the total bend was fixed, and about one order in ten made the ends collide, which contradicted the title. Stopping just before they touch leaves a doorway for every order, and the final angle becomes something you can read.',
     src: 'Remade from GPT web-bending-seam, “The Seam Still Keeps Its Distance”. Claude version, final v3.'
+  },
+  hung: {
+    tried: 'Only the two top corners are nailed. Twenty-eight lead weights hang from the lower edge, newest on the left and oldest on the right, each as heavy as the days it has waited. The folds and the slant are computed, not drawn beforehand. On the web one thing gets done every few seconds: the oldest weight drops first and the cloth springs back. Tap to finish one sooner. When everything is done, the weights are hung back one by one.',
+    seen: 'At first the weights were scattered over the cloth and it looked like a scatter plot; moved to the lower edge, they finally hung. The engraved lines used to run across and broke up in the dark folds; running down with the cloth they came out clean. The last step was the shadow, tight to the wall at the nails and further away lower down, and that gave the cloth its weight. How long each thing has waited is random.',
+    src: 'Remade from GPT web-funicular-load, “The Load Has Not Yet Landed”. Claude version, final v5.'
   },
 };

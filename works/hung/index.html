@@ -1,0 +1,259 @@
+<!doctype html>
+<!-- 還掛著 · © xxeye · All rights reserved · https://xxeye.github.io/rights/ -->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noai, noimageai">
+<meta name="tdm-reservation" content="1">
+<link rel="license" href="/copybook/LICENSE.txt">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>還掛著｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：一塊布用兩根釘子掛在牆上，每件還沒做的事是一顆鉛墜，放越久越重，布被拉出皺褶；做完一件拿掉一顆，布就鬆一點。">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  body:not(.eink) { background: #11261f; color: #f0dcae; cursor: pointer; }
+  canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+  #stage { position: relative; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; left: 40px; font: 13px/1.65 Bahnschrift, "DIN Alternate", "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .04em; white-space: pre; pointer-events: none; }
+  body.eink .hud { left: 60px; font-size: 14px; }
+  .title { display: inline-block; margin-bottom: 10px; font: 700 40px/1.2 Bahnschrift, "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .1em; }
+  :lang(en) .title { letter-spacing: .01em; line-height: 1.1; }
+  .big { display: block; margin: 0 0 14px -4px; font: 700 92px/.8 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  .unit { margin-left: 8px; font: 400 18px/1 Bahnschrift, "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .04em; }
+  .foot { display: block; margin-top: 22px; font-size: 12px; }
+  a.mode { pointer-events: auto; color: inherit; text-underline-offset: 3px; }
+  #tl { top: 34px; }
+  #bl { bottom: 34px; }
+  body.eink #tl { top: 54px; }
+  body.eink #bl { bottom: 56px; }
+  @media (max-width: 699px) {
+    body:not(.eink) .hud { left: 20px; font-size: 12px; }
+    body:not(.eink) #tl { top: 18px; }
+    body:not(.eink) #bl { bottom: 16px; }
+    body:not(.eink) .title { font-size: 28px; margin-bottom: 4px; }
+    body:not(.eink) .big { font-size: 60px; margin: 0 0 8px -2px; }
+    body:not(.eink) .foot { margin-top: 8px; font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <canvas id="d"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="bl"></div>
+</div>
+<!-- 模擬資料：28 件待辦（GPT repo 的合成快照）；每件放了幾天是固定的亂數，不是即時資料 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const LL = (zh, en) => Q.get('lang') === 'en' ? en : zh;
+  document.documentElement.lang = LL('zh-Hant', 'en');
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const STILL = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const $ = (id) => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const num = (k, d, a, b) => { const v = parseFloat(Q.get(k)); return isFinite(v) ? clamp(v, a, b) : d; };
+  const rng = (s) => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+  // ?todo= 幾件還沒做、?old= 最久放了幾天，可換值
+  const N = Math.round(num('todo', 28, 0, 60)), OLD = Math.round(num('old', 40, 1, 90)), SEED = num('seed', 7, 0, 1e6);
+  const r = rng(SEED * 7919);
+
+  // 布：經緯各幾格，只有左右兩個上角被釘住；兩釘的距離比布窄，中間才垂得下來
+  const NX = 88, NY = Math.round(num('ny', 32, 20, 70)), CW = num('cw', 2.2, 1, 3), h = CW / (NX - 1), n = NX * NY;
+  const P = new Float64Array(n * 3), V = new Float64Array(n * 3), O = new Float64Array(n * 3), M = new Float64Array(n).fill(1);
+  const SPAN = num('span', 1.8, 0.5, 2), TILT = num('tilt', 0.03, -0.4, 0.4), fold = r() * 6;
+  const NAIL = [[-SPAN / 2, -TILT], [SPAN / 2, TILT]];
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const k = (j * NX + i) * 3, f = i / (NX - 1);
+    P[k] = -SPAN / 2 + SPAN * f; P[k + 1] = -TILT + 2 * TILT * f + j * h; P[k + 2] = 0.05 * Math.sin(i * 0.5 + fold) * Math.sin(i * 0.19 + 2 * fold) + 0.01 * r();
+  }
+  M[0] = M[NX - 1] = 0;
+  // 每件事放了幾天 d（多半很新，少數很久），由新到舊從左到右別在布的下緣；越大顆佔越寬
+  const age = Array.from({ length: N }, () => Math.pow(r(), 3)), top = Math.max(...age, 1e-9), room = (d) => 2.6 + Math.sqrt(d);
+  const DAYS = age.map((a) => Math.max(1, Math.round(OLD * a / top))).sort((a, b) => a - b), ALL = DAYS.reduce((t, d) => t + room(d), 0);
+  let run = 0;
+  const JOB = DAYS.map((d) => { const k = (NY - 1) * NX + Math.round((0.008 + 0.984 * (run + room(d) / 2) / ALL) * (NX - 1)); run += room(d); return { k, d, on: true }; }).reverse();
+  const MASS = num('mass', 20, 0, 200);
+  const weigh = () => { JOB.forEach((j) => { M[j.k] = 1; }); JOB.forEach((j) => { if (j.on) M[j.k] = 1 / (1 / M[j.k] + j.d * MASS); }); };
+  weigh();
+
+  // 布的規矩：經緯線不能拉長；斜的、隔一格的只輕輕撐著
+  const C = [];
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const k = j * NX + i, R = i < NX - 1, D = j < NY - 1;
+    if (R) C.push([k, k + 1, h, 1]); if (D) C.push([k, k + NX, h, 1]);
+    if (R && D) C.push([k, k + NX + 1, h * Math.SQRT2, 0.12], [k + 1, k + NX, h * Math.SQRT2, 0.12]);
+    if (i < NX - 2) C.push([k, k + 2, 2 * h, 0.06]); if (j < NY - 2) C.push([k, k + 2 * NX, 2 * h, 0.06]);
+  }
+  const m = C.length, CA = Int32Array.from(C, (c) => c[0]), CB = Int32Array.from(C, (c) => c[1]), CL = Float64Array.from(C, (c) => c[2]), CS = Float64Array.from(C, (c) => c[3]);
+  const DT = 0.006, G = 1.6;
+  let tick = 0;
+  function step(damp, wind) {
+    tick++;
+    for (let i = 0, k = 0; i < n; i++, k += 3) {
+      O[k] = P[k]; O[k + 1] = P[k + 1]; O[k + 2] = P[k + 2];
+      if (!M[i]) continue;
+      V[k + 1] += G * DT; if (wind) V[k + 2] += wind * M[i] * DT * Math.sin(P[k] * 3.1 + tick * 0.004) * Math.sin(P[k + 1] * 2.3 - tick * 0.0027);
+      P[k] += V[k] * DT; P[k + 1] += V[k + 1] * DT; P[k + 2] = Math.max(-0.02, P[k + 2] + V[k + 2] * DT); // 後面是牆
+    }
+    for (let it = 0; it < 2; it++) for (let q = 0; q < m; q++) {
+      const c = (tick + it) & 1 ? m - 1 - q : q, wa = M[CA[c]], wb = M[CB[c]], w = wa + wb; if (!w) continue;
+      const a = CA[c] * 3, b = CB[c] * 3, x = P[b] - P[a], y = P[b + 1] - P[a + 1], z = P[b + 2] - P[a + 2], L = Math.sqrt(x * x + y * y + z * z), f = (L - CL[c]) / L / w * CS[c];
+      P[a] += x * f * wa; P[a + 1] += y * f * wa; P[a + 2] += z * f * wa; P[b] -= x * f * wb; P[b + 1] -= y * f * wb; P[b + 2] -= z * f * wb;
+    }
+    for (let k = 0; k < n * 3; k++) V[k] = (P[k] - O[k]) / DT * damp;
+  }
+  for (let s = 0; s < 1400; s++) step(s < 840 ? 0.992 : 0.97, 0);
+
+  // 細分成平滑的面
+  const U = 3, FX = (NX - 1) * U + 1, FY = (NY - 1) * U + 1, T1 = new Float32Array(FX * NY * 3), F = new Float32Array(FX * FY * 3), NO = new Float32Array(FX * FY * 3);
+  const W4 = Array.from({ length: U + 1 }, (_, i) => { const t = i / U; return [t * (-1 + t * (2 - t)) / 2, 1 + t * t * (3 * t - 5) / 2, t * (1 + t * (4 - 3 * t)) / 2, t * t * (t - 1) / 2]; });
+  function fine() {
+    for (let i = 0; i < FX; i++) { const a = Math.min(NX - 2, Math.floor(i / U)), w = W4[i - a * U], q = [Math.max(0, a - 1), a, a + 1, Math.min(NX - 1, a + 2)]; for (let j = 0; j < NY; j++) for (let c = 0; c < 3; c++) { const o = j * NX; T1[(j * FX + i) * 3 + c] = w[0] * P[(o + q[0]) * 3 + c] + w[1] * P[(o + q[1]) * 3 + c] + w[2] * P[(o + q[2]) * 3 + c] + w[3] * P[(o + q[3]) * 3 + c]; } }
+    const s = FX * 3;
+    for (let j = 0; j < FY; j++) { const a = Math.min(NY - 2, Math.floor(j / U)), w = W4[j - a * U], q0 = Math.max(0, a - 1) * s, q1 = a * s, q2 = q1 + s, q3 = Math.min(NY - 1, a + 2) * s; for (let i = 0; i < s; i++) F[j * s + i] = w[0] * T1[q0 + i] + w[1] * T1[q1 + i] + w[2] * T1[q2 + i] + w[3] * T1[q3 + i]; }
+    for (let j = 0; j < FY; j++) for (let i = 0; i < FX; i++) {
+      const k = (j * FX + i) * 3, l = i ? k - 3 : k, e = i < FX - 1 ? k + 3 : k, u = j ? k - s : k, d = j < FY - 1 ? k + s : k;
+      const ax = F[e] - F[l], ay = F[e + 1] - F[l + 1], az = F[e + 2] - F[l + 2], bx = F[d] - F[u], by = F[d + 1] - F[u + 1], bz = F[d + 2] - F[u + 2];
+      let x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx; const L = Math.hypot(x, y, z) || 1;
+      NO[k] = x / L; NO[k + 1] = y / L; NO[k + 2] = z / L;
+    }
+  }
+
+  // 畫布：第一遍畫布和刻線，第二遍在前後斷開的地方描一條邊
+  const cv = $('c'), gl = cv.getContext('webgl2', { antialias: false, preserveDrawingBuffer: EINK });
+  const ov = $('d').getContext('2d');
+  const prog = (v, f) => { const p = gl.createProgram(); [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]].forEach(([t, s]) => { const o = gl.createShader(t); gl.shaderSource(o, '#version 300 es\nprecision highp float;' + s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); gl.attachShader(p, o); }); gl.linkProgram(p); return p; };
+  const A = prog(`layout(location=0) in vec3 p; layout(location=1) in vec3 q; layout(location=2) in vec2 a; uniform vec4 fit; uniform vec2 res; uniform float drop, wide; out vec3 N; out vec2 uv; out float z;
+    void main() { N = q; uv = a; z = p.z; float far = smoothstep(0., .8, min(length(a), length(a - vec2(wide, 0.)))); // 釘子那裡貼著牆，影子收攏
+      vec2 s = ((p.xy + drop * far * (p.z + .05) * vec2(.94, .8)) * fit.x + fit.yz) / res * 2. - 1.; gl_Position = vec4(s.x, -s.y, drop > 0. ? .9 : -p.z, 1.); }`,
+  `in vec3 N; in vec2 uv; in float z; uniform float px, lines, tone, drop; uniform vec3 cloth, lite, ink, shade; layout(location=0) out vec4 o;
+    // 一族刻線：t 是沿布的座標，太擠的時候每隔一條慢慢收掉
+    float cut(float t, float g, float dark) {
+      float sp = 1. / (lines * g), lod = max(0., log2(3.8 * px / sp)), l = floor(lod), f = lines / exp2(l), i = floor(t * f + .5);
+      sp *= exp2(l); float w = sp * dark * (mod(i, 2.) > .5 ? 1. - (lod - l) : 1. + (lod - l) * .6);
+      w = min(w, sp - ${num('slit', 1.8, 0, 3).toFixed(2)} * px); // 再暗也留一條縫
+      return clamp(w * .5 - abs(t * f - i) * sp + .5, 0., 1.);
+    }
+    void main() {
+      if (drop > 0.) { o = vec4(shade, .01); return; } // 落在牆上的影子
+      vec3 n = normalize(N); if (n.z < 0.) n = -n;
+      float s = dot(n, normalize(vec3(-.62, -.42, .66))), dk = 1. - smoothstep(-.05, .93, s);
+      float gu = length(vec2(dFdx(uv.x), dFdy(uv.x)));
+      float k = cut(uv.x, gu, .1 + 1.05 * smoothstep(.12, ${num('dark', 1, .5, 1.5).toFixed(2)}, dk)); // 刻線順著布往下走，和皺褶同一個方向
+      vec3 c = mix(mix(cloth, lite, smoothstep(.5, 1., s)) * mix(1., tone, smoothstep(.16, .42, dk)), ink, k);
+      o = vec4(c, clamp(z + .1, .002, 1.));
+    }`);
+  const B = prog(`void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2. - 1., 0., 1.); }`,
+  `uniform sampler2D t; uniform vec3 wall, ink; uniform float px; out vec4 o;
+    void main() { ivec2 p = ivec2(gl_FragCoord.xy), s = textureSize(t, 0) - 1; vec4 c = texelFetch(t, p, 0); float hi = 0., lo = 9.; int R = int(px + .5);
+      for (int i = 0; i < 4; i++) { ivec2 d = i == 0 ? ivec2(R, 0) : i == 1 ? ivec2(-R, 0) : i == 2 ? ivec2(0, R) : ivec2(0, -R); float a = texelFetch(t, clamp(p + d, ivec2(0), s), 0).a; hi = max(hi, a); lo = min(lo, a); }
+      vec3 k = c.a == 0. ? wall : c.rgb; if (c.a > .04 && (lo < .04 || hi - c.a > .012)) k = ink; o = vec4(k, 1.); }`);
+  const buf = (loc, size, data, use) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, use); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0); return b; };
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const bP = buf(0, 3, F, gl.DYNAMIC_DRAW), bN = buf(1, 3, NO, gl.DYNAMIC_DRAW);
+  const uv = new Float32Array(FX * FY * 2), ix = new Uint32Array((FX - 1) * (FY - 1) * 6);
+  for (let j = 0, q = 0; j < FY; j++) for (let i = 0; i < FX; i++) { const k = j * FX + i; uv[k * 2] = i * h / U; uv[k * 2 + 1] = j * h / U; if (i < FX - 1 && j < FY - 1) { ix.set([k, k + 1, k + FX, k + 1, k + FX + 1, k + FX], q); q += 6; } }
+  buf(2, 2, uv, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW);
+  gl.getExtension('EXT_color_buffer_float'); gl.getExtension('EXT_color_buffer_half_float');
+  const tex = gl.createTexture(), dep = gl.createRenderbuffer(), fb = gl.createFramebuffer(), un = (p, k) => gl.getUniformLocation(p, k);
+  const COL = EINK ? { wall: '#ffffff', cloth: '#ececec', lite: '#ffffff', ink: '#000000', shade: '#d6d6d6', deep: '#b4b4b4', edge: '#000000', job: '#000', facet: '#fff', nail: '#000', shine: '#fff' } : { wall: '#11261f', cloth: '#d4962a', lite: '#f2c96a', ink: '#33200c', shade: '#0a1a15', deep: '#06110d', edge: '#7d5314', job: '#d63a22', facet: '#f4805a', cord: '#a34127', nail: '#a8905c', shine: '#fff0c8' };
+  const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+
+  let W, H, D, fit;
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight; D = EINK ? 2 : Math.max(1.5, Math.min(2, devicePixelRatio || 1));
+    cv.width = $('d').width = Math.round(W * D); cv.height = $('d').height = Math.round(H * D);
+    const t = W < 700 || W < H, a = $('tl').getBoundingClientRect().bottom + 20, b = $('bl').getBoundingClientRect().top - 16;
+    const box = EINK ? [330, 52, 1136, 708] : t ? [22, a, W - 22, Math.max(a + 120, b)] : [Math.max(330, W * 0.3), H * 0.06, W - H * 0.06, H * 0.95];
+    const s = Math.min((box[2] - box[0]) / (REST[2] - REST[0]), (box[3] - box[1]) / (REST[3] - REST[1]));
+    fit = [s, (t && !EINK ? (box[0] + box[2]) / 2 - s * (REST[0] + REST[2]) / 2 : box[2] - s * REST[2] - (EINK ? 0 : 0.4 * (box[2] - box[0] - s * (REST[2] - REST[0])))), (box[1] + box[3]) / 2 - s * (REST[1] + REST[3]) / 2];
+    gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, cv.width, cv.height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, dep); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, cv.width, cv.height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, dep);
+  }
+  const FALL = [], LEAD = (d) => [3 + 1.15 * Math.sqrt(d), 11 + 5 * Math.sqrt(d)]; // 鉛錘的半寬、線長
+  function draw() {
+    fine();
+    gl.viewport(0, 0, cv.width, cv.height); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(A); gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bP); gl.bufferSubData(gl.ARRAY_BUFFER, 0, F); gl.bindBuffer(gl.ARRAY_BUFFER, bN); gl.bufferSubData(gl.ARRAY_BUFFER, 0, NO);
+    gl.uniform4f(un(A, 'fit'), fit[0] * D, fit[1] * D, fit[2] * D, 0); gl.uniform2f(un(A, 'res'), cv.width, cv.height); gl.uniform1f(un(A, 'px'), D); gl.uniform1f(un(A, 'wide'), CW);
+    gl.uniform1f(un(A, 'lines'), clamp(fit[0] / num('gap', 6.4, 3, 20), 30, 130)); gl.uniform1f(un(A, 'tone'), EINK ? 0.72 : 0.8); ['cloth', 'lite', 'ink', 'shade'].forEach((k) => gl.uniform3fv(un(A, k), rgb(COL[k])));
+    for (const q of [num('drop', 1.3, 0, 4), 0]) { gl.uniform1f(un(A, 'drop'), q); gl.drawElements(gl.TRIANGLES, ix.length, gl.UNSIGNED_INT, 0); }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.DEPTH_TEST); gl.useProgram(B); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform3fv(un(B, 'wall'), rgb(COL.wall)); gl.uniform3fv(un(B, 'ink'), rgb(COL.edge)); gl.uniform1f(un(B, 'px'), D); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // 鉛墜和釘子
+    ov.setTransform(D, 0, 0, D, 0, 0); ov.clearRect(0, 0, W, H);
+    const k = Math.max(0.6, fit[0] / 480), dot = (x, y, R, c) => { ov.beginPath(); ov.arc(x, y, R, 0, 7); ov.fillStyle = c; ov.fill(); };
+    // 鉛錘：一條短線吊著，上窄下寬、底下是尖的；越重線越長
+    const bob = (x, y, d, cord, c) => {
+      const w = LEAD(d)[0] * k, t = y + LEAD(d)[1] * k, b = t + w * 3.1;
+      if (cord) { ov.fillStyle = c === COL.job && COL.cord || c; ov.fillRect(x - 0.6, y, 1.2, t - y + 1); } ov.fillStyle = c;
+      ov.beginPath(); ov.moveTo(x - w * 0.45, t); ov.lineTo(x + w * 0.45, t); ov.lineTo(x + w, b - w * 1.3); ov.lineTo(x, b); ov.lineTo(x - w, b - w * 1.3); ov.closePath(); ov.fill();
+      if (c === COL.job && w > 4) { ov.beginPath(); ov.moveTo(x - w * 0.45 + 0.9, t + 1.2); ov.lineTo(x - w * 0.12, t + 1.2); ov.lineTo(x - w * 0.3, b - w * 1.3); ov.lineTo(x - w * 0.16, b - w * 0.55); ov.lineTo(x - w + 1.4, b - w * 1.3); ov.closePath(); ov.fillStyle = COL.facet; ov.fill(); } // 受光的那一面
+    };
+    const hung = JOB.filter((j) => j.on).map((j) => [P[j.k * 3] * fit[0] + fit[1], P[j.k * 3 + 1] * fit[0] + fit[2], j.d]);
+    hung.forEach(([x, y, d]) => bob(x + 11 * k, y + 9 * k, d, true, COL.deep));
+    hung.forEach(([x, y, d]) => bob(x, y, d, true, COL.job));
+    FALL.forEach((f) => bob(f.x * fit[0] + fit[1], f.y * fit[0] + fit[2], f.d, false, COL.job));
+    NAIL.forEach(([x, y]) => { const u = x * fit[0] + fit[1], v = y * fit[0] + fit[2]; dot(u + 4 * k, v + 4 * k, 7 * k, COL.deep); dot(u, v, 7 * k, COL.nail); dot(u - 2 * k, v - 2 * k, 2 * k, COL.shine); });
+  }
+
+  const since = (d) => d ? LL(`最久的一件放了 ${d} 天`, `the oldest has waited ${d} day${d > 1 ? 's' : ''}`) : LL('都做完了', 'all done');
+  $('tl').innerHTML = `<span class="title">${LL('還掛著', 'Still\nHanging')}</span>
+${LL('一顆鉛墜是一件還沒做的事\n新的在左邊，越往右放越久\n放越久，越重', 'Each lead weight is a thing not done.\nNewest on the left, oldest on the right.\nThe longer it waits, the heavier it gets')}`;
+  $('bl').innerHTML = `<span class="big"><span id="n">${N}</span><span class="unit">${LL('件還沒做', 'to do')}</span></span><span id="o">${since(N ? JOB[0].d : 0)}</span><span class="foot">${EINK ? '' : LL('點一下，做完一件\n', 'Tap to finish one\n')}${LL('模擬資料', 'Simulated')} · <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')}</a>\nxxeye · xxeye.github.io/rights</span>`;
+
+  let REST = [9, 9, -9, -9]; fine(); for (let k = 0; k < F.length; k += 3) REST = [Math.min(REST[0], F[k]), Math.min(REST[1], F[k + 1]), Math.max(REST[2], F[k]), Math.max(REST[3], F[k + 1])];
+  JOB.forEach((j) => { const [w, t] = LEAD(j.d); REST[3] = Math.max(REST[3], P[j.k * 3 + 1] + (t + w * 3.1) / 480); });
+  setup(); draw();
+  if (EINK) { const dots = document.createElement('canvas'); dots.width = cv.width; dots.height = cv.height; dots.getContext('2d').drawImage($('d'), 0, 0); ov.setTransform(1, 0, 0, 1, 0, 0); ov.drawImage(cv, 0, 0); ov.drawImage(dots, 0, 0); gl.getExtension('WEBGL_lose_context')?.loseContext(); cv.remove(); if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200); return; }
+
+  const tell = () => { const on = JOB.filter((j) => j.on); $('n').textContent = on.length; $('o').textContent = since(on.length ? on[0].d : 0); };
+  // 做完一件：最久的那顆先拿掉，布彈回來一點。全部做完，停一下，再一顆一顆掛回去
+  let back = false, wait = 4;
+  function done() {
+    const j = JOB.find((q) => q.on); if (!j) { back = true; wait = 0; return; }
+    j.on = false; weigh(); FALL.push({ x: P[j.k * 3], y: P[j.k * 3 + 1], v: 0, d: j.d }); tell(); wait = JOB.some((q) => q.on) ? 3.2 : 7;
+  }
+  function hang() { const j = JOB.findLast((q) => !q.on); if (!j) { back = false; wait = 9; return; } j.on = true; weigh(); tell(); wait = 0.22; }
+  if (!STILL) {
+    let last = performance.now(), acc = 0;
+    const frame = (time) => {
+      const dt = clamp((time - last) / 1000, 0, 0.034); last = time; acc += dt * 240;
+      if (N && (wait -= dt) <= 0) back ? hang() : done();
+      while (acc >= 1) { step(0.994, 0.5); acc--; }
+      for (let i = FALL.length; i--;) { const f = FALL[i]; f.v += 3.2 * dt; f.y += f.v * dt; if (f.y * fit[0] + fit[2] > H + 40) FALL.splice(i, 1); }
+      draw();
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+  addEventListener('click', (e) => { if (e.target.closest('a') || !N) return; if (back) return; done(); if (STILL) { if (back) { JOB.forEach((j) => { j.on = true; }); weigh(); tell(); back = false; } FALL.length = 0; for (let s = 0; s < 500; s++) step(0.97, 0); draw(); } });
+  // 開頁算布的時候視窗可能已經變了，所以定時比對，不只靠 resize
+  setInterval(() => { if (W !== innerWidth || H !== innerHeight) { setup(); draw(); } }, 150);
+})();
+</script>
+<script>/* xxeye signature */(() => {
+  console.log('%c' + document.title + '%c\n\u00a9 xxeye \u00b7 All rights reserved \u00b7 https://xxeye.github.io/rights/', 'font:600 13px serif', 'font:11px monospace;color:#888');
+  let k = '';
+  addEventListener('keydown', (e) => {
+    k = (k + (e.key || '')).slice(-5).toLowerCase();
+    if (k !== 'xxeye') return;
+    const d = document.createElement('div');
+    d.textContent = 'xxeye \u00b7 xxeye.github.io/rights';
+    d.style.cssText = 'position:fixed;inset:auto 0 42% 0;text-align:center;font:300 28px/1 Bahnschrift,"Segoe UI",sans-serif;letter-spacing:.3em;color:currentColor;opacity:0;transition:opacity .8s;pointer-events:none;z-index:9;mix-blend-mode:difference;color:#fff';
+    document.body.appendChild(d);
+    requestAnimationFrame(() => { d.style.opacity = '.8'; });
+    setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 900); }, 3500);
+  });
+})();</script>
+</body>
+</html>
