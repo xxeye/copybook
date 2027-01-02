@@ -33,6 +33,7 @@ window.PRESETS_EN = {
   links: ['Snapshot', 'Reversed', 'Small to large'],
   stir: ['Snapshot', 'Only three left', 'Nothing read'],
   hung: ['Snapshot', 'One left', 'All done'],
+  swap: ['Snapshot', 'Just started', 'Memory nearly full'],
   meet: ['Snapshot', 'A little less each day', 'Every day the same'],
   arago: ['Snapshot', 'Just reset', 'Only one with room left'],
   arm: ['Snapshot', 'Less every day', 'More steps every day'],
@@ -224,5 +225,10 @@ window.NOTES_EN = {
     tried: 'Only the two top corners are nailed. Twenty-eight lead weights hang from the lower edge, newest on the left and oldest on the right, each as heavy as the days it has waited. The folds and the slant are computed, not drawn beforehand. On the web one thing gets done every few seconds: the oldest weight drops first and the cloth springs back. Tap to finish one sooner. When everything is done, the weights are hung back one by one.',
     seen: 'At first the weights were scattered over the cloth and it looked like a scatter plot; moved to the lower edge, they finally hung. The engraved lines used to run across and broke up in the dark folds; running down with the cloth they came out clean. The last step was the shadow, tight to the wall at the nails and further away lower down, and that gave the cloth its weight. How long each thing has waited is random.',
     src: 'Remade from GPT web-funicular-load, “The Load Has Not Yet Landed”. Claude version, final v5.'
+  },
+  swap: {
+    tried: 'Heat, fan, memory and disk are one band each, as wide as the reading. They come in from the upper right in the order they had when the machine started; every update, two neighbours change places, and the cut at the lower left is now. On the web it updates every few seconds: the new swap grows out of the cut and the old ones are pulled away to the upper right. Tap to update sooner.',
+    seen: 'Where the bands crossed, the thin ones kept losing a piece under the thick ones and looked broken. Now the thinner band always passes on top and nothing swaps in the bends, so all four can be followed from end to end. Which two swap is random; I picked an order that leaves none of the four where it began.',
+    src: 'Remade from GPT web-braid, “The Places Have Changed”. Claude version, final v6.'
   },
 };

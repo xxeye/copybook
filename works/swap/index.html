@@ -1,0 +1,247 @@
+<!doctype html>
+<!-- 照常運轉 · © xxeye · All rights reserved · https://xxeye.github.io/rights/ -->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noai, noimageai">
+<meta name="tdm-reservation" content="1">
+<link rel="license" href="/copybook/LICENSE.txt">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>照常運轉｜E-ink Data Art</title>
+<meta name="claude:search" content="生成藝術作品：一台主機的四個讀數是四條帶子；每更新一次，相鄰兩條對調位置。四條都還在，只是都不在原位了。">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body.eink { background: #fff; color: #111; overflow: auto; }
+  body:not(.eink) { background: #11261f; color: #f1e6d2; cursor: pointer; }
+  canvas { position: absolute; inset: 0; display: block; }
+  #stage { position: relative; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden; }
+  body.eink #stage { width: 1200px; height: 760px; }
+  .hud { position: absolute; left: 40px; font: 13px/1.65 Bahnschrift, "DIN Alternate", "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .04em; white-space: pre; pointer-events: none; }
+  body.eink .hud { left: 60px; font-size: 14px; }
+  .title { display: inline-block; margin-bottom: 10px; font: 700 40px/1.2 Bahnschrift, "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .1em; }
+  :lang(en) .title { letter-spacing: .01em; line-height: 1.1; }
+  .big { display: block; margin: 0 0 16px -4px; font: 700 80px/.8 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+  .unit { margin-left: 8px; font: 400 18px/1 Bahnschrift, "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .04em; }
+  .key { display: inline-block; box-sizing: border-box; width: 28px; margin-right: 10px; vertical-align: middle; }
+  .note { display: block; margin-top: 12px; }
+  .foot { display: block; margin-top: 26px; font-size: 12px; }
+  a.mode { pointer-events: auto; color: inherit; text-underline-offset: 3px; }
+  #tl { top: 34px; }
+  #bl { bottom: 34px; }
+  body.eink #tl { top: 54px; }
+  body.eink #bl { bottom: 56px; }
+  @media (max-width: 699px) {
+    body:not(.eink) .hud { left: 20px; font-size: 12px; }
+    body:not(.eink) #tl { top: 18px; }
+    body:not(.eink) #bl { bottom: 16px; }
+    body:not(.eink) .title { font-size: 28px; margin-bottom: 4px; }
+    body:not(.eink) .big { font-size: 60px; margin: 0 0 10px -2px; }
+    body:not(.eink) .foot { margin-top: 8px; font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud" id="tl"></div>
+  <div class="hud" id="bl"></div>
+</div>
+<!-- 模擬資料：主機溫度、風扇、記憶體、磁碟、更新次數、開機多久；每次換哪兩條是固定的亂數 -->
+<script>
+(() => {
+  const Q = new URLSearchParams(location.search);
+  const LL = (zh, en) => Q.get('lang') === 'en' ? en : zh;
+  document.documentElement.lang = LL('zh-Hant', 'en');
+  const EINK = Q.get('mode') === 'eink' || location.hash === '#eink';
+  addEventListener('hashchange', () => location.reload());
+  document.body.classList.toggle('eink', EINK);
+  const STILL = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const $ = (id) => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const num = (k, d, a, b) => { const v = parseFloat(Q.get(k)); return isFinite(v) ? clamp(v, a, b) : d; };
+
+  // 可換值：?updates= 更新幾次、?temp= °C、?fan= 轉速、?mem= ?disk= %
+  const N = Math.round(num('updates', 10, 0, 16));
+  const TEMP = num('temp', 53, 20, 90), FAN = num('fan', 2800, 0, 5000), MEM = num('mem', 28, 0, 100), DISK = num('disk', 12, 0, 100);
+  const COL = EINK ? { bg: '#fff', ink: '#111' } : { bg: '#11261f', ink: '#f1e6d2' };
+  // 帶寬＝讀數換成百分比（溫度直接用度數、風扇滿轉 5000），太細的留 4 才看得到
+  const BAND = [
+    { v: TEMP, c: EINK ? '#000' : '#d9502e' },
+    { v: FAN / 50, c: EINK ? '#a8a8a8' : '#d3a040' },
+    { v: MEM, c: EINK ? '#fff' : '#f1e6d2', rib: 5, lw: 2, ink: EINK ? '#111' : '#3b6655' },
+    { v: DISK, c: COL.bg, rib: 0, lw: 4, ink: EINK ? '#000' : '#6fb9bd' },
+  ].map((b) => ({ ...b, v: Math.max(4, b.v) }));
+  const M = BAND.length;
+
+  const rng = (s) => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const r = rng(num('seed', 16, 0, 1e6));
+  // 每次更新換哪兩格：不會馬上換回來
+  const SWAP = [];
+  const swapAt = (k) => { while (SWAP.length <= k) { let s; do s = Math.floor(r() * (M - 1)); while (s === SWAP[SWAP.length - 1]); SWAP.push(s); } return SWAP[k]; };
+  const swapIn = (order, k) => { const s = swapAt(k), o = order.slice(); o[s] = order[s + 1]; o[s + 1] = order[s]; return o; };
+  const START = [0, 1, 2, 3];
+  let SLOTS, BEND, STEP, HEAD; // 畫面上排幾次、彎道只算幾成長度
+
+  const cv = $('c'), ctx = cv.getContext('2d');
+  let W, H, U, PATH, LEN, EVEN, ZOOM, OX, OY, DPR;
+  const B = 186, GAP = 7, LEAD = 90, PAD = 60, WIDE = 130, R = 122, TAIL = 200; // 尺寸以畫面高 760 為準；帶子先多畫 TAIL 再齊邊切掉
+  // 走法：直線 [長] 和圓弧 [半徑, 角度] 接成一條中線；彎度慢慢加上去，接頭才不會折一下
+  function route(x, y, dir, segs, soft) {
+    const K = []; segs.forEach(([p, turn]) => { const L = Math.round(turn === undefined ? p : p * Math.abs(turn)); for (let i = 0; i < L; i++) K.push(turn === undefined ? 0 : turn / L); });
+    LEN = K.length; PATH = [];
+    const sum = [0]; K.forEach((k) => sum.push(sum[sum.length - 1] + k));
+    const S = (i) => sum[clamp(i, 0, LEN)];
+    for (let i = 0; i <= LEN; i++) {
+      const k = (S(i + soft) - S(i - soft)) / (2 * soft);
+      PATH.push({ x, y, dir, k }); dir += k; x += Math.cos(dir); y += Math.sin(dir);
+    }
+  }
+  function at(s) {
+    const i = clamp(Math.floor(s), 0, PATH.length - 2), f = s - i, a = PATH[i], b = PATH[i + 1];
+    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, dir: a.dir + (b.dir - a.dir) * f, k: a.k + (b.k - a.k) * f };
+  }
+  function setup() {
+    W = EINK ? 1200 : innerWidth; H = EINK ? 760 : innerHeight;
+    DPR = EINK ? 2 : Math.min(2, devicePixelRatio || 1);
+    cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    const P = Math.PI, tall = !EINK && (W < 700 || W < H);
+    SLOTS = EINK ? N : tall ? 6 : Math.max(N, 8); BEND = tall ? 0.005 : 0.03; // 直式的直線短，少排幾次
+    let left = 430, right = 1146; // 帶子最左和最右到哪裡
+    ZOOM = 1; OY = 0;
+    if (tall) {
+      const a = $('tl').getBoundingClientRect().bottom + 14, b = $('bl').getBoundingClientRect().top - 14;
+      ZOOM = Math.max(0.12, Math.min((b - a) / 688, W / 560)); OY = (a + b) / 2 - 373 * ZOOM; left = 20 / ZOOM; right = (W - 20) / ZOOM;
+    } else if (!EINK) {
+      ZOOM = Math.min(H / 760, (W - 330) / 660); OY = H / 2 - 373 * ZOOM; right = W / ZOOM - 60; left = Math.min(right - B - 2 * R - 60, Math.max(320 / ZOOM, W / ZOOM * 0.4));
+    }
+    const x0 = left + B / 2 + R, x1 = right - B / 2 - R, far = (EINK ? 1200 : W / ZOOM) + 20;
+    route(far, 30 + B / 2, P, [[far - x0], [R, -P], [x1 - x0], [R, P], [x1 - left + TAIL]], 50);
+    LEN -= TAIL;
+    // 對調盡量排在直的地方：彎道只算幾成長度
+    const turn = (i) => Math.abs(PATH[clamp(Math.round(i), 0, LEN)].k) * R; // 進彎前、出彎後 PAD 以內也算彎道
+    EVEN = [0]; for (let i = 0; i < LEN; i++) EVEN.push(EVEN[i] + 1 - (1 - BEND) * Math.min(1, 2 * Math.max(turn(i - PAD), turn(i), turn(i + PAD))));
+    STEP = (EVEN[LEN] - 2 * LEAD) / Math.max(1, SLOTS); HEAD = LEAD;
+    if (tall) { const mid = EVEN[Math.round(far - x0 + P * R + (x1 - x0) / 2)]; STEP = (EVEN[LEN] - LEAD * 0.6 - mid) / 3; HEAD = mid - 3 * STEP; } // 中段太短：上下各三次，中間空著
+    U = (B - GAP * (M - 1)) / BAND.reduce((s, b) => s + b.v, 0);
+  }
+
+  const spot = (e) => { // EVEN 反查：走了 e 是在中線的哪裡
+    if (e <= 0) return e; if (e >= EVEN[LEN]) return LEN + e - EVEN[LEN];
+    let a = 0, b = LEN; while (b - a > 1) { const m = (a + b) >> 1; if (EVEN[m] <= e) a = m; else b = m; }
+    return a + (e - EVEN[a]) / (EVEN[b] - EVEN[a]);
+  };
+  const ease = (x) => x * x * x * (x * (x * 6 - 15) + 10);
+  // 某個排法下，每條帶子的中線離整束中線多遠
+  function lay(order) {
+    const total = order.reduce((s, i) => s + BAND[i].v * U, 0) + GAP * (M - 1), out = [];
+    let x = total / 2;
+    order.forEach((i) => { const w = BAND[i].v * U; out[i] = x - w / 2; x -= w + GAP; });
+    return out;
+  }
+  // 一段帶子：沿中線從 a 到 b，偏移 f(s)，半寬 h；o 是再往旁邊挪多少
+  function ribbon(a, b, f, h, o = 0) {
+    const n = Math.max(2, Math.ceil((b - a) / 3)), L = [], R = [];
+    for (let j = 0; j <= n; j++) {
+      const t = a + (b - a) * j / n, c = at(t), q = f(t), dq = f(t + 0.5) - f(t - 0.5), m = 1 - c.k * q;
+      const co = Math.cos(c.dir), si = Math.sin(c.dir), l = Math.hypot(m, dq);
+      // 沿斜過去的方向取垂直，帶子換位時才不會變瘦
+      const nx = (-si * m - co * dq) / l, ny = (co * m - si * dq) / l, x = c.x - si * q, y = c.y + co * q;
+      L.push([x + nx * (o + h), y + ny * (o + h)]); R.push([x + nx * (o - h), y + ny * (o - h)]);
+    }
+    ctx.beginPath(); L.forEach((p) => ctx.lineTo(p[0], p[1])); R.reverse().forEach((p) => ctx.lineTo(p[0], p[1])); ctx.closePath();
+  }
+  // went：開頁以後又往前走了幾次更新（小數＝正在走）。新的在左下切口換位，舊的往右上被拉出去
+  function draw(went = 0) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.setTransform(DPR * ZOOM, 0, 0, DPR * ZOOM, 0, DPR * OY);
+    const step = STEP, X = [], top = N + Math.ceil(went);
+    const pos = (k) => { const u = k + 0.5 - went - N + SLOTS; return spot(HEAD + step * u + 260 * ease(clamp(u - SLOTS + 0.5, 0, 1))); };
+    let order = START; const k0 = Math.max(0, Math.floor(N + went - SLOTS - 4));
+    for (let k = 0; k < k0; k++) order = swapIn(order, k);
+    const first = lay(order);
+    for (let k = k0; k < top; k++) {
+      const s = swapAt(k), p = order[s], q = order[s + 1], A = lay(order);
+      order = swapIn(order, k); const Z = lay(order);
+      X.push({ s, p, q, m: pos(k), dp: Z[p] - A[p], dq: Z[q] - A[q], over: Math.abs(Math.log(BAND[p].v / BAND[q].v)) < 0.3 ? (s % 2 ? p : q) : BAND[p].v < BAND[q].v ? p : q }); // 細的壓在粗的上面，才不會被吃掉一截
+    }
+    // 會碰到同一條的兩次要錯開；碰不到的可以同時換，轉彎才夠長
+    X.forEach((x, k) => {
+      let a = Math.min(step * 0.9, WIDE), b = a;
+      for (let j = 0; j < X.length; j++) if (j !== k && Math.abs(X[j].s - x.s) <= 1) { const d = X[j].m - x.m; if (d < 0) a = Math.min(a, -d / 2); else b = Math.min(b, d / 2); }
+      x.a = x.m - a; x.b = x.m + b;
+    });
+    const F = BAND.map((_, i) => { const mine = X.filter((x) => x.p === i || x.q === i); return (t) => mine.reduce((o, x) => o + (x.p === i ? x.dp : x.dq) * ease(clamp((t - x.a) / (x.b - x.a), 0, 1)), first[i]); });
+    const line = (i, a, b) => {
+      const h = BAND[i].v * U / 2, LW = Math.min(BAND[i].lw, h * (BAND[i].rib ? 2 : 0.72));
+      ribbon(a, b, F[i], h); ctx.fillStyle = BAND[i].ink || BAND[i].c; ctx.fill();
+      if (!BAND[i].ink) return;
+      // 白帶是織帶：邊線加幾條順著走的細紋
+      const n = BAND[i].rib + 1, p = (2 * h - LW) / n;
+      if (p <= LW * 1.1) { if (!EINK) { ctx.fillStyle = BAND[i].c; ctx.fill(); } return; } // 太細就整條塗滿
+      for (let j = 0; j < n; j++) {
+        const o = h - LW / 2 - p * (j + 0.5);
+        ribbon(a - 1, b + 1, F[i], (p - LW) / 2, o); ctx.fillStyle = BAND[i].c; ctx.fill();
+      }
+    };
+    BAND.forEach((_, i) => line(i, 0, LEN + TAIL));
+    X.forEach((x) => {
+      const a = Math.max(0, x.a), b = Math.min(LEN + TAIL, x.b); if (b - a < 1) return; // 只畫看得到的，x 本身不能改
+      const h = BAND[x.over].v * U / 2;
+      // 壓在上面的先切出一道縫，再畫上去
+      ctx.globalCompositeOperation = 'destination-out'; ribbon(a, b, F[x.over], h + Math.min(GAP, 3 + h * 0.4)); ctx.fillStyle = '#000'; ctx.fill();
+      ctx.globalCompositeOperation = 'source-over'; line(x.over, Math.max(0, a - 2), Math.min(LEN + TAIL, b + 2)); // 多蓋一點，接頭才沒有細縫
+    });
+    const end = at(LEN); ctx.clearRect(end.x - TAIL - 50, end.y - B / 2 - 20, TAIL + 50, B + 40); // 切口
+    ctx.globalCompositeOperation = 'destination-over'; ctx.fillStyle = COL.bg; ctx.fillRect(0, -OY / ZOOM, W / ZOOM, H / ZOOM);
+    ctx.globalCompositeOperation = 'source-over';
+    return order;
+  }
+
+  const note = (n) => { // 第 n 次更新之後，有幾條不在開機時的位置
+    let o = START; for (let k = 0; k < n; k++) o = swapIn(o, k);
+    const moved = START.filter((v, i) => o[i] !== v).length;
+    return moved ? LL(`四條都在，${' 一兩三四'[moved]}條不在原位`, `All four still here, ${moved} out of place`) : LL('四條都在，也都在原位', 'All four still here, all in place');
+  };
+  const unit = (n) => LL('次更新', n === 1 ? 'update' : 'updates');
+  const key = (i) => { const { v, c, ink, rib } = BAND[i], h = rib ? 13.5 : clamp(v * 0.3, ink ? 9 : 4, 17);
+    return `<i class="key" style="height:${h}px;background:${rib ? `repeating-linear-gradient(${ink} 0 1.5px,${c} 1.5px 4px)` : c}${ink && !rib ? `;border:solid ${ink};border-width:3px 0` : ''}"></i>`; };
+  $('tl').innerHTML = `<span class="title">${LL('照常運轉', 'Running\nas Usual')}</span>
+${LL('主機開了 38 小時沒停過\n每更新一次，相鄰兩條對調位置', 'Up for 38 hours without a stop.\nEach update swaps two neighbours.')}`;
+  $('bl').innerHTML = `<span class="big"><span id="n">${N}</span><span class="unit" id="u">${unit(N)}</span></span>${key(0)}${LL('溫度', 'heat')} ${TEMP}°C
+${key(1)}${LL(`風扇 ${FAN} 轉`, `fan ${FAN} rpm`)}
+${key(2)}${LL('記憶體', 'memory')} ${MEM}%
+${key(3)}${LL('磁碟', 'disk')} ${DISK}%<span class="note" id="note">${note(N)}</span><span class="foot">${EINK ? '' : LL('點一下，更新一次\n', 'Tap to update\n')}${LL('模擬資料', 'Simulated')} · <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')}</a>\nxxeye · xxeye.github.io/rights</span>`;
+
+  setup();
+  if (EINK) { if (innerWidth < 1200) $('stage').style.zoom = String(innerWidth / 1200); draw(); return; }
+
+  // 每隔幾秒更新一次，點一下提早更新；帶子跟著往前拉一格
+  let went = 0, goal = 0, wait = 2.5, last = performance.now();
+  const update = () => { goal++; wait = 3.5; $('n').textContent = N + goal; $('u').textContent = unit(N + goal); $('note').textContent = note(N + goal); };
+  function frame(time) {
+    const dt = clamp((time - last) / 1000, 0, 0.05); last = time;
+    if ((wait -= dt) <= 0) update();
+    if (went !== goal) { went += (goal - went) * (1 - Math.exp(-dt * 2.2)); if (goal - went < 0.002) went = goal; draw(went); }
+    requestAnimationFrame(frame);
+  }
+  draw();
+  if (!STILL) requestAnimationFrame(frame);
+  addEventListener('click', (e) => { if (e.target.closest('a')) return; update(); if (STILL) draw(went = goal); });
+  let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { setup(); draw(went); }, 120); });
+})();
+</script>
+<script>/* xxeye signature */(() => {
+  console.log('%c' + document.title + '%c\n\u00a9 xxeye \u00b7 All rights reserved \u00b7 https://xxeye.github.io/rights/', 'font:600 13px serif', 'font:11px monospace;color:#888');
+  let k = '';
+  addEventListener('keydown', (e) => {
+    k = (k + (e.key || '')).slice(-5).toLowerCase();
+    if (k !== 'xxeye') return;
+    const d = document.createElement('div');
+    d.textContent = 'xxeye \u00b7 xxeye.github.io/rights';
+    d.style.cssText = 'position:fixed;inset:auto 0 42% 0;text-align:center;font:300 28px/1 Bahnschrift,"Segoe UI",sans-serif;letter-spacing:.3em;color:currentColor;opacity:0;transition:opacity .8s;pointer-events:none;z-index:9;mix-blend-mode:difference;color:#fff';
+    document.body.appendChild(d);
+    requestAnimationFrame(() => { d.style.opacity = '.8'; });
+    setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 900); }, 3500);
+  });
+})();</script>
+</body>
+</html>

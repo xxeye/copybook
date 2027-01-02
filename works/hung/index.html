@@ -209,7 +209,7 @@
   const since = (d) => d ? LL(`最久的一件放了 ${d} 天`, `the oldest has waited ${d} day${d > 1 ? 's' : ''}`) : LL('都做完了', 'all done');
   $('tl').innerHTML = `<span class="title">${LL('還掛著', 'Still\nHanging')}</span>
 ${LL('一顆鉛墜是一件還沒做的事\n新的在左邊，越往右放越久\n放越久，越重', 'Each lead weight is a thing not done.\nNewest on the left, oldest on the right.\nThe longer it waits, the heavier it gets')}`;
-  $('bl').innerHTML = `<span class="big"><span id="n">${N}</span><span class="unit">${LL('件還沒做', 'to do')}</span></span><span id="o">${since(N ? JOB[0].d : 0)}</span><span class="foot">${EINK ? '' : LL('點一下，做完一件\n', 'Tap to finish one\n')}${LL('模擬資料', 'Simulated')} · <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')}</a>\nxxeye · xxeye.github.io/rights</span>`;
+  $('bl').innerHTML = `<span class="big"><span id="n">${N}</span><span class="unit">${LL('件還沒做', 'to do')}</span></span><span id="o">${since(N ? JOB[0].d : 0)}</span><span class="foot">${EINK || !N ? '' : LL('點一下，做完一件\n', 'Tap to finish one\n')}${LL('模擬資料', 'Simulated')} · <a class="mode" href="${EINK ? '#web' : '#eink'}">${EINK ? LL('網頁版', 'Web') : LL('電子書版', 'E-paper')}</a>\nxxeye · xxeye.github.io/rights</span>`;
 
   let REST = [9, 9, -9, -9]; fine(); for (let k = 0; k < F.length; k += 3) REST = [Math.min(REST[0], F[k]), Math.min(REST[1], F[k + 1]), Math.max(REST[2], F[k]), Math.max(REST[3], F[k + 1])];
   JOB.forEach((j) => { const [w, t] = LEAD(j.d); REST[3] = Math.max(REST[3], P[j.k * 3 + 1] + (t + w * 3.1) / 480); });
